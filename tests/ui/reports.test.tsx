@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { computeLedger } from '../../src/domain/ledger'
 import { decode } from '../../src/store/codec'
@@ -33,6 +33,7 @@ describe('Accounts', () => {
     await user.type(box.getByLabelText('Real Current balance now'), '1,50')
     await user.click(box.getByRole('button', { name: 'Save real balance' }))
     expect(box.getByText('Type a plain amount, such as 1,250.50.')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(box.getByLabelText('Real Current balance now')))
     await user.clear(box.getByLabelText('Real Current balance now'))
     await user.type(box.getByLabelText('Real Current balance now'), '800')
     await user.click(box.getByRole('button', { name: 'Save real balance' }))
