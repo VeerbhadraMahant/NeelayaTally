@@ -1,6 +1,6 @@
 # Tally app: design
 
-Status: draft, awaiting approval. Replaces the earlier spreadsheet-only design; the accounting rules are unchanged.
+Status: draft, awaiting approval. The app stores everything in the client's own Google Sheet; the accounting rules are unchanged from the first version.
 
 This repository is public. It holds design and code only. No client names, figures, workbooks or recordings belong here; all examples below are made up.
 
@@ -22,25 +22,28 @@ The owner of an interior design firm tracks money by hand in a workbook. One cas
 - No app store release.
 - No tax, GST or invoicing.
 - No offline entry in the first version.
+- No live two-way sync while the app is open; it reads the sheet on opening and on refresh.
 - No import of past transactions (see Starting point).
-- No attachments, reminders or bank connection.
+- No attachments, payment reminders or bank connection.
 
 ## This fails if
 
 - he ever has to type the same payment twice
 - a wrong or incomplete entry changes a total
 - a payment is lost or saved twice because of a bad connection
-- anyone he has not invited can see his finances
+- anyone he has not shared the sheet with can see his finances
+- a change made by hand in the sheet quietly breaks the totals
 - adding a payment on a phone is slow enough that he goes back to the old sheet
 
 ## Approaches considered
 
 | Approach | Trade-off |
 |---|---|
-| **Installable web app (picked)** | One codebase for phone and desktop, no app store, short entry form. Needs hosting, login and a connection. |
+| **Installable web app, Google Sheet as the database (picked)** | One codebase for phone and desktop, short entry form, and his data stays in a spreadsheet he owns. He must reconnect to Google from time to time, and hand edits in the sheet need checking. |
+| Installable web app with its own database | Stronger data rules and longer logins, but his finances sit in a separate service with its own cost and backups. |
 | Separate native apps | Work without signal, but need installers, syncing and much more upkeep. |
 | AppSheet app over a Google Sheet | Least code and keeps the spreadsheet, but less control over the design and possible licence costs. |
-| Google Sheet alone | Approved first, then replaced when a desktop and mobile app became a requirement. |
+| Google Sheet with formulas and no app | Approved first, then replaced when a desktop and mobile app became a requirement. |
 
 ## Screens
 
@@ -52,7 +55,7 @@ The owner of an interior design firm tracks money by hand in a workbook. One cas
 | Projects | All projects: quoted, received, balance due, cost, profit. Tap one to open its page. |
 | Borrowing | Who owes whom, with a button that starts a repayment |
 | Monthly | Category tally for a chosen month, and the cash flow trend |
-| Settings | Projects, categories, invited people, Excel export |
+| Settings | Projects, categories, which sheet is connected, Update reports in sheet |
 
 On a phone the main screens sit in a bottom bar. On a desktop they sit in a side menu and tables use the full width.
 
@@ -135,7 +138,8 @@ It follows the layout of his existing client sheets: quote and instalments at th
 
 ## Mistakes
 
-- An entry that breaks a rule cannot be saved, and the form says what to fix. The database enforces the same rules, not only the form.
+- An entry that breaks a rule cannot be saved from the app, and the form says what to fix.
+- The same rules are checked every time the sheet is read, because rows can also be typed or changed in the sheet itself. A row that breaks a rule is left out of every total, and every screen shows how many are left out, with a link to the list and the reason for each. This includes a changed or duplicated ID and a date or amount stored as text that cannot be read safely.
 - Rules: required fields present; amount above zero; a transfer uses two different accounts; a loan or repayment has two different parties; no withdrawal from Cash; labour and material costs need a project; personal spending cannot be charged to a project.
 - A likely duplicate (same date, amount, project and account) gives a warning but can be saved.
 - Overspending a client's funds is allowed but shown as a warning, because it means money was borrowed without being recorded.
@@ -148,39 +152,63 @@ He picks a start date and enters Opening entries: the money actually in each acc
 
 For projects already under way, the project also holds received-before and spent-before amounts, so profit is right from the first day.
 
+## The Google Sheet
+
+The app creates one new Google Sheet in the client's own Drive. His old workbook is never touched.
+
+| Tab | Contents |
+|---|---|
+| Entries | One row per entry: ID, the fields above, deleted mark, changed by, changed at |
+| Projects | Number, client name, status, three quotes, received-before, spent-before |
+| Categories | Name, group, archived mark |
+| Real balances | Account, real balance, date typed |
+| Report tabs | Accounts, Projects, Borrowing, Monthly: plain values written by the app |
+
+- The first four tabs are the database. The app reads them on opening and on refresh, and writes to them on every save.
+- He may add or correct rows by hand. The app gives an ID to a row that has none.
+- Entries refer to projects by number, so a client can be renamed safely.
+- **Update reports in sheet** rewrites the report tabs and stamps the time on each. They are a printout, not a source: the app never reads them. He can download the whole file as Excel from Google Sheets.
+- The app finds tabs and columns by their headings, so moving a column does no harm. If a heading is missing, it stops and says which one instead of guessing.
+
 ## Login, ownership and privacy
 
-- Invited people only; nobody can sign up by themselves. Everyone invited sees and edits everything in the first version.
-- The database refuses all access without an invited login.
-- Hosting and database accounts belong to the client. The developer's access can be removed.
-- Development and testing use made-up data in a separate database. The client enters real data himself.
-- No analytics or third-party tracking. Amounts and names never go into logs.
+- People sign in with Google. Whoever the sheet is shared with can use the app with it; removing them from the sheet removes their access. Editors can change everything; viewers can only look.
+- The app runs in the browser and talks directly to Google. There is no server or database of ours, so the developer never holds his data.
+- The app asks only for Google's per-file permission, `drive.file`: it can reach only sheets it created or that he picks, not the rest of his Drive.
+- Each other person picks the shared sheet once on each device.
+- The Google Cloud project and hosting belong to the client. The developer's access can be removed.
+- Development and testing use a separate sheet with made-up data. The client enters real data himself.
+- No analytics or third-party tracking. Entries are not kept on the device, except the one form being typed.
 
 ## Connection
 
-- If saving fails, the form keeps what was typed and says it was not saved. Retrying can never create a second copy.
+- Google's access runs out after a short time. The app then shows a Reconnect button and keeps what was typed. No data is lost, but he will tap this about once per session.
+- If saving fails, the form says it was not saved. Every entry gets its ID before the first attempt, and a retry looks for that ID in the sheet first, so it can never create a second copy.
+- Before changing an entry, the app finds its row by ID again and checks that nobody changed it since it was opened. If someone did, it shows the newer version instead of overwriting it.
 - Without a connection the app opens and says it is offline. It never shows old balances as if they were current.
 - A change made on one device appears on the other when the app is opened or refreshed.
 
-## Excel export and backup
+## Backup
 
-- One button downloads an Excel file with all entries, projects, account statements, borrowing and the monthly tally, as values.
-- Backups: the database must have automatic daily backups before real data goes in. If the chosen plan does not include them, that cost goes to the client for a decision.
+- Google Sheets keeps version history, which covers mistakes inside the file.
+- **Make a backup copy** in Settings saves a dated copy in his Drive, and the app reminds him when the last one is over a month old.
 
 ## How it is built
 
-- One web app in TypeScript with React, installable from the browser.
-- Supabase for the Postgres database and login, because it covers both in one service.
-- All balances, debts and profits come from one calculation module with no screen or database code in it. Every screen and the Excel export use it, so they cannot disagree. Totals are calculated from entries and never stored.
-- Money is held as whole paise, so there are no rounding errors.
+- One web app in TypeScript with React, installable from the browser, served as static files.
+- Google Identity Services for sign-in, the Google Sheets API for data, and Google Picker to choose a shared sheet.
+- One small storage module is the only part that knows about Google Sheets.
+- All balances, debts and profits come from one calculation module with no screen or storage code in it. Every screen and report tab uses it, so they cannot disagree. Totals are never stored as a source.
+- The app calculates in whole paise, so there are no rounding errors. The sheet shows rupees.
+- Text is written so the sheet never treats it as a formula.
 
 ## How we know it works
 
 - A made-up set of entries covers every type, each borrowing direction, both refunds, a repayment and a project closed at a loss. Expected balances, debts and profits are worked out by hand first and compared with the calculation module.
 - Randomly generated valid entries must always reconcile to zero.
-- Each rule under Mistakes is tested against the database directly, as is access without an invited login.
-- A repeated save of the same entry leaves one entry.
-- Adding, editing and exporting are tried in a real browser at phone and desktop size, then on a real phone.
+- Each rule under Mistakes is tested both in the form and on rows typed straight into the sheet.
+- Tested against a stand-in for Google: a repeated save leaves one entry, a changed row is not overwritten, access running out loses nothing, and rows and columns can be moved.
+- The full flow is then run on a real Google Sheet with made-up data, in a browser at phone and desktop size, and on a real phone.
 
 ## Left to the builder
 
