@@ -1,6 +1,6 @@
 # Tally sheet: design
 
-Status: draft, awaiting approval. Nothing is built yet.
+Status: approved and built. How to make and check a master: `docs/sheet.md`.
 
 This repository is public. No client names, figures or files belong here.
 
