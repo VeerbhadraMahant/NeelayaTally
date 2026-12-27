@@ -1,5 +1,5 @@
 import { isDate } from './dates'
-import { FIRM, type Book, type Category, type Entry, type EntryType, type Group } from './types'
+import { ACCOUNTS, FIRM, type Book, type Category, type Entry, type EntryType, type Group } from './types'
 
 export type Field = 'account' | 'project' | 'category' | 'toAccount' | 'whoseMoney'
 export type Need = 'required' | 'optional' | 'none'
@@ -54,14 +54,19 @@ export function validateEntry(e: Entry, book: Pick<Book, 'projects' | 'categorie
   }
   const known = (party: string) => book.projects.some((p) => p.number === party)
 
-  if (!Number.isInteger(e.amount) || e.amount <= 0) add('amount', 'Enter an amount above zero.')
+  if (!Number.isSafeInteger(e.amount) || e.amount <= 0) add('amount', 'Enter an amount above zero.')
   if (!isDate(e.date)) add('date', 'Enter a real date.')
 
   for (const field of Object.keys(MISSING) as Field[]) {
     if (rules[field] === 'required' && !e[field]) add(field, MISSING[field])
-    if (rules[field] === 'none' && e[field] !== null) add(field, UNUSED[field])
+    if (rules[field] === 'none' && e[field]) add(field, UNUSED[field])
   }
 
+  for (const field of ['account', 'toAccount'] as const) {
+    const account = e[field]
+    if (rules[field] !== 'none' && account && !ACCOUNTS.includes(account))
+      add(field, 'Choose Current, Savings or Cash.')
+  }
   if (e.type === 'Fee or margin taken' && !e.account !== !e.toAccount) {
     const field = e.account ? 'toAccount' : 'account'
     add(field, 'Choose both accounts or leave both blank.')
@@ -76,7 +81,7 @@ export function validateEntry(e: Entry, book: Pick<Book, 'projects' | 'categorie
   if (rules.whoseMoney !== 'none' && e.whoseMoney) {
     if (e.whoseMoney !== FIRM && !known(e.whoseMoney))
       add('whoseMoney', 'Choose the firm or a project that is in the list.')
-    else if (rules.whoseMoney === 'required' && e.whoseMoney === (e.project ?? FIRM))
+    else if (rules.whoseMoney === 'required' && e.whoseMoney === (e.project || FIRM))
       add('whoseMoney', 'A loan needs two different sides.')
   }
 
@@ -101,5 +106,5 @@ export function categoriesFor(type: EntryType, project: string | null, categorie
 
 export function similarEntries(e: Entry, entries: Entry[]): Entry[] {
   return entries.filter((o) => o.id !== e.id && !o.deleted && o.date === e.date &&
-    o.amount === e.amount && o.project === e.project && o.account === e.account)
+    o.amount === e.amount && (o.project || null) === (e.project || null) && o.account === e.account)
 }

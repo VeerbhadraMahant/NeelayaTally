@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { categoriesFor, similarEntries, validateEntry } from '../../src/domain/validate'
+import { categoriesFor, FIELD_RULES, similarEntries, validateEntry } from '../../src/domain/validate'
 import { DEFAULT_CATEGORIES, type Book, type Entry, type Project } from '../../src/domain/types'
 
 const project = (number: string, status: Project['status']): Project => ({
@@ -18,6 +18,20 @@ const entry = (over: Partial<Entry>): Entry => ({
 const loan = { account: null, category: null, whoseMoney: 'P1' }
 const fields = (over: Partial<Entry>) => validateEntry(entry(over), book).map((p) => p.field)
 
+describe('FIELD_RULES', () => {
+  it('is exactly the agreed table', () => {
+    // account, project, category, toAccount, whoseMoney; R required, O optional, - none
+    const table = Object.fromEntries(Object.entries(FIELD_RULES).map(([type, r]) => [type,
+      [r.account, r.project, r.category, r.toAccount, r.whoseMoney]
+        .map((need) => ({ required: 'R', optional: 'O', none: '-' })[need]).join('')]))
+    expect(table).toEqual({
+      'Money in': 'ROR--', Expense: 'ROR-O', 'Withdraw and pay': 'ROR-O', 'Vendor refund': 'ROR-O',
+      Transfer: 'R--R-', 'Fee or margin taken': 'OR-O-', 'Client refund': 'RR---',
+      Lend: '-O--R', Repay: '-O--R', 'Opening loan': '-O--R', Opening: 'RO---',
+    })
+  })
+})
+
 describe('validateEntry', () => {
   it.each<Partial<Entry>>([
     { type: 'Money in', category: 'Other income' },
@@ -35,6 +49,7 @@ describe('validateEntry', () => {
     { type: 'Opening loan', ...loan, whoseMoney: 'Firm', project: 'P1' },
     { type: 'Opening', category: null },
     { project: 'P2', category: 'Old paint' },
+    { type: 'Transfer', project: '', category: '', toAccount: 'Cash' },
   ])('accepts %o', (over) => expect(fields(over)).toEqual([]))
 
   it.each<[string, Partial<Entry>, keyof Entry]>([
@@ -54,6 +69,10 @@ describe('validateEntry', () => {
     ['withdraw from cash', { type: 'Withdraw and pay', account: 'Cash' }, 'account'],
     ['missing whose money', { type: 'Lend', ...loan, whoseMoney: null }, 'whoseMoney'],
     ['lend firm to firm', { type: 'Lend', ...loan, whoseMoney: 'Firm' }, 'whoseMoney'],
+    ['lend firm to firm with an empty project', { type: 'Lend', ...loan, project: '', whoseMoney: 'Firm' }, 'whoseMoney'],
+    ['amount too large to add exactly', { amount: 1e20 }, 'amount'],
+    ['unknown account', { account: 'Bank' as never }, 'account'],
+    ['unknown toAccount', { type: 'Transfer', category: null, toAccount: 'cash' as never }, 'toAccount'],
     ['repay project to itself', { type: 'Repay', ...loan, project: 'P1' }, 'whoseMoney'],
     ['opening loan to itself', { type: 'Opening loan', ...loan, project: 'P1' }, 'whoseMoney'],
     ['unknown project', { project: 'P9', category: 'Carpenter' }, 'project'],

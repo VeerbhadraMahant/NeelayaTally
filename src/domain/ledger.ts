@@ -56,8 +56,8 @@ export function computeLedger(book: Book): Ledger {
     const a = e.amount
     const account = e.account as Account
     const to = e.toAccount as Account
-    const client = e.project ?? FIRM
-    const whose = e.whoseMoney ?? client
+    const client = e.project || FIRM
+    const whose = e.whoseMoney || client
 
     switch (e.type) {
       case 'Opening':

@@ -48,6 +48,11 @@ describe('computeLedger', () => {
     expect(computeLedger({ ...fixture, entries }).accounts.Current).toBe(rs(810 + 900))
   })
 
+  it('treats an empty project as the firm', () => {
+    const entries = fixture.entries.map((e) => ({ ...e, project: e.project ?? '', whoseMoney: e.whoseMoney ?? '' }))
+    expect(computeLedger({ ...fixture, entries })).toEqual(computeLedger(fixture))
+  })
+
   it('counts before amounts in received, spent and other', () => {
     const projects = fixture.projects.map(
       (p) => (p.number === 'C' ? { ...p, receivedBefore: rs(20), spentBefore: rs(5) } : p))
