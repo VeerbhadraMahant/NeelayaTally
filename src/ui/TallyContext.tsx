@@ -47,8 +47,9 @@ export function TallyProvider(props: {
     setJobs((n) => n + 1) // also redraws with the new figures when it ends
     setNotice(null)
     try {
+      const before = tally.loaded
       await action()
-      setReadAt(new Date())
+      if (tally.loaded !== before) setReadAt(new Date()) // a backup does not read the entries
       return null
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e))
@@ -58,7 +59,7 @@ export function TallyProvider(props: {
     } finally {
       setJobs((n) => n - 1)
     }
-  }, [onGone])
+  }, [onGone, tally])
 
   const reconnect = async () => {
     try {

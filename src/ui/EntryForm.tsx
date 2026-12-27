@@ -126,6 +126,8 @@ export function EntryForm({ initial, onSave, keepAs, saveLabel = 'Save entry' }:
 
   return (
     <form ref={form} noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); void save(false) }}>
+      {/* What is typed while it saves would be lost when the form starts again. */}
+      <fieldset disabled={saving}>
       <Field label="Type" hint={HELP[type]}>
         {(control) => (
           <select {...control} value={type} onChange={(e) => set({ type: e.target.value as EntryType })}>
@@ -203,6 +205,7 @@ export function EntryForm({ initial, onSave, keepAs, saveLabel = 'Save entry' }:
           <button type="button" className="main" onClick={() => save(true)}>Save anyway</button>
         </Alert>
       ) : <button className="main" disabled={saving}>{saving ? 'Saving' : saveLabel}</button>}
+      </fieldset>
     </form>
   )
 }

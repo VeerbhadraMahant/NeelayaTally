@@ -139,7 +139,7 @@ It follows the layout of his existing client sheets: quote and instalments at th
 ## Mistakes
 
 - An entry that breaks a rule cannot be saved from the app, and the form says what to fix.
-- The same rules are checked every time the sheet is read, because rows can also be typed or changed in the sheet itself. A row that breaks a rule is left out of every total, and every screen shows how many are left out, with a link to the list and the reason for each. This includes a changed or duplicated ID and a date or amount stored as text that cannot be read safely.
+- The same rules are checked every time the sheet is read, because rows can also be typed or changed in the sheet itself. A row that breaks a rule is left out of every total, and every screen shows how many are left out, with a link to the list and the reason for each. This includes a duplicated ID and a date or amount stored as text that cannot be read safely.
 - Rules: required fields present; amount above zero; a transfer uses two different accounts; a loan or repayment has two different parties; no withdrawal from Cash; labour and material costs need a project; personal spending cannot be charged to a project.
 - A likely duplicate (same date, amount, project and account) gives a warning but can be saved.
 - Overspending a client's funds is allowed but shown as a warning, because it means money was borrowed without being recorded.

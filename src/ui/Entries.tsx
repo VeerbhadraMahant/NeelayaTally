@@ -158,7 +158,7 @@ export function EditEntry() {
       <h1>{before.deleted ? 'Deleted entry' : 'Edit entry'}</h1>
       {clash && (
         <Alert>
-          <p>Your change was not saved, because {before.changedBy || 'someone'} changed this entry in the meantime.
+          <p>Your change was not saved, because this entry was changed in the meantime.
             The newer version is shown below. Make your change again if it is still needed.</p>
         </Alert>
       )}

@@ -153,7 +153,7 @@ function Status() {
         <button className="quiet" disabled={busy} onClick={() => run(() => tally.refresh())}>Refresh</button>
       </div>
       {notice && (
-        <Alert>
+        <Alert focus>
           <p>{notice instanceof NeedsReconnect
             ? 'Google needs you to connect again. Anything you have not saved is still in the form.'
             : notice instanceof Offline

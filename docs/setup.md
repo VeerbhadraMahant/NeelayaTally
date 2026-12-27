@@ -45,12 +45,12 @@ files works if it sends the headers in `firebase.json`.
 
 1. At [console.firebase.google.com](https://console.firebase.google.com), add Firebase to the Google Cloud project.
 2. Sign in: `npx firebase-tools login`
-3. Build: `npm run build`
+3. Build: `npm ci`, then `npm run build`
 4. Publish: `npx firebase-tools deploy --only hosting --project PROJECT_ID`
 5. Check that the address is in both lists from steps 6 and 7, then open it.
 
-Repeat steps 3 and 4 for each new version. An app that is already open keeps running the old version until it is
-closed and opened again.
+Repeat steps 3 and 4 for each new version. The next time the app is opened it still shows the old version while it
+fetches the new one, so close it and open it once more.
 
 ## 4. First use
 
@@ -70,7 +70,8 @@ Google's access lasts about an hour. After that the app asks to reconnect, and k
 
 The client should own the Google Cloud project, the hosting and the sheet. The simplest way is to create all three
 from the client's account. To move an existing project, go to **IAM & Admin > IAM**, give that account the **Owner** role, wait
-until it can open the project, then remove your own access.
+until it can open the project, then remove your own access. Before that, change the support and contact emails under
+**Google Auth Platform > Branding**. If the client's sheet was shared with you, ask for that to be removed too.
 
 ## Limits
 

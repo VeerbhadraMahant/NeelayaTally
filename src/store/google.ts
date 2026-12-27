@@ -128,6 +128,7 @@ export function googleSheets(fetchFn: typeof fetch = (...a) => fetch(...a)): She
       try {
         const response = await fetchFn(url, {
           method,
+          cache: 'no-store', // no figures left in the browser's files
           headers: { Authorization: `Bearer ${token!.value}`, 'Content-Type': 'application/json' },
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: AbortSignal.timeout(30_000),
@@ -193,11 +194,11 @@ export function googleSheets(fetchFn: typeof fetch = (...a) => fetch(...a)): She
     async access(id) {
       const [{ user }, file] = await Promise.all([
         call<{ user: { displayName: string } }>('GET', `${DRIVE}/about?fields=user(displayName)`),
-        call<{ trashed?: boolean; capabilities: { canEdit: boolean }; appProperties?: { lastBackup?: string } }>(
-          'GET', `${DRIVE}/files/${id}?fields=trashed,capabilities(canEdit),appProperties`),
+        call<{ name: string; trashed?: boolean; capabilities: { canEdit: boolean }; appProperties?: { lastBackup?: string } }>(
+          'GET', `${DRIVE}/files/${id}?fields=name,trashed,capabilities(canEdit),appProperties`),
       ])
       if (file.trashed) throw new SheetGone('This sheet is in the Google Drive bin.')
-      return { canEdit: file.capabilities.canEdit, userName: user.displayName,
+      return { title: file.name, canEdit: file.capabilities.canEdit, userName: user.displayName,
         lastBackup: file.appProperties?.lastBackup ?? null }
     },
 

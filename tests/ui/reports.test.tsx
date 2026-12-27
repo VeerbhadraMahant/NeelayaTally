@@ -50,7 +50,14 @@ describe('Accounts', () => {
 describe('Projects', () => {
   it('lists totals and marks an unfinished profit', async () => {
     await openApp('/projects')
-    expect(row('A Sample client A').slice(1)).toEqual(['Active', '₹1,100', '₹1,100', '₹0', '₹1,150', '-₹50 so far', expect.any(String)])
+    expect(row('A Sample client A').slice(1)).toEqual(['Active', '₹1,100', '₹1,100', '₹0', '₹1,150', '-₹50 so far', '₹0', ''])
+  })
+
+  it('shows loss and margin of closed projects in the list', async () => {
+    const google = await fakeGoogle({ projects: fixture.projects.map((p) => ({ ...p, status: 'Closed' as const })) })
+    await openApp('/projects', google)
+    expect(row('A Sample client A').at(-1)).toBe('Loss ₹50')
+    expect(row('B Sample client B').at(-1)).toBe('Margin to take ₹450')
   })
 
   it('shows the loss of a closed project', async () => {

@@ -114,10 +114,10 @@ describe('requests', () => {
 
   it('reads who the person is and what they may do', async () => {
     const user = { user: { displayName: 'Test user' } }
-    expect(await google(user, { capabilities: { canEdit: true } }).access('s1'))
-      .toEqual({ canEdit: true, userName: 'Test user', lastBackup: null })
-    expect(await google(user, { capabilities: { canEdit: false }, appProperties: { lastBackup: '2026-12-01' } }).access('s1'))
-      .toEqual({ canEdit: false, userName: 'Test user', lastBackup: '2026-12-01' })
+    expect(await google(user, { name: 'Tally', capabilities: { canEdit: true } }).access('s1'))
+      .toEqual({ title: 'Tally', canEdit: true, userName: 'Test user', lastBackup: null })
+    expect(await google(user, { name: 'Tally', capabilities: { canEdit: false }, appProperties: { lastBackup: '2026-12-01' } }).access('s1'))
+      .toEqual({ title: 'Tally', canEdit: false, userName: 'Test user', lastBackup: '2026-12-01' })
     await expect(google(user, { trashed: true, capabilities: { canEdit: true } }).access('s1')).rejects.toThrow(SheetGone)
   })
 

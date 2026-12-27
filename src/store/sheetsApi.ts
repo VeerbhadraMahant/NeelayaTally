@@ -1,6 +1,6 @@
 export type Cell = string | number | boolean | null
 
-export type Access = { canEdit: boolean; userName: string; lastBackup: string | null }
+export type Access = { title: string; canEdit: boolean; userName: string; lastBackup: string | null }
 
 /** Everything the app needs from Google Sheets. Rows are 1-based, as in the sheet. */
 export interface SheetsApi {

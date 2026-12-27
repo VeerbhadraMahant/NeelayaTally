@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
-import { hosting } from './firebase.json'
+import firebase from './firebase.json' with { type: 'json' }
 
 const icon = { type: 'image/png', purpose: 'any maskable' }
 
@@ -20,7 +20,7 @@ export default defineConfig({
     }),
   ],
   // The browser checks run the built app under the same security rules as the live site.
-  preview: { headers: Object.fromEntries(hosting.headers[0].headers.map((h) => [h.key, h.value])) },
+  preview: { headers: Object.fromEntries(firebase.hosting.headers[0].headers.map((h) => [h.key, h.value])) },
   // The client is in India; tests run in that time zone on every machine.
   test: { env: { TZ: 'Asia/Kolkata' }, include: ['tests/**/*.test.{ts,tsx}'] },
 })

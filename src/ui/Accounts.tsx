@@ -80,7 +80,7 @@ function AccountBox({ account }: { account: Account }) {
       <div role="status">{real && check && (
         <p className={check.gap === 0 ? 'soft' : 'bad'}>
           {check.gap === 0 ? `Matched the real balance on ${dateText(real.date)}.`
-            : `Gap of ${formatRupees(Math.abs(check.gap))}. On ${dateText(real.date)} the real balance was ${formatRupees(real.amount)}, but the entries give ${formatRupees(check.balance)}.`}
+            : `Gap of ${formatRupees(Math.abs(check.gap))}. On ${dateText(real.date)} the real balance was ${formatRupees(real.amount)}, but the entries up to the end of that day give ${formatRupees(check.balance)}.`}
         </p>
       )}</div>
       {tally.access.canEdit && (

@@ -80,6 +80,10 @@ class SheetTally implements Tally {
   loaded!: Loaded
   private raw: Raw = {}
   private last: Promise<unknown> = Promise.resolve()
+  // shortcut: forgotten on a reload, after which a half-done rename says the new name is used and is
+  // finished by hand in the sheet; keep it in the sheet if that ever happens in practice.
+  /** Category saves begun here, as [old name, new name]. Only these may continue onto a row that is already there. */
+  private begun = new Set<string>()
 
   constructor(private api: SheetsApi, private sheetId: string) {}
 
@@ -226,8 +230,14 @@ class SheetTally implements Tally {
         return this.change(TABS.categories, [{ row, cells }])
       }
       const taken = new Error(`Category ${category.name} is already used.`)
-      if (row && !isSame) throw taken
-      if (!before) return row ? undefined : this.append(TABS.categories, cells)
+      const step = JSON.stringify([before?.name, category.name])
+      if (row && !(isSame && this.begun.has(step))) throw taken
+      if (!before) {
+        this.begun.add(step)
+        if (!row) await this.append(TABS.categories, cells)
+        this.begun.delete(step)
+        return
+      }
 
       if (before.group === 'Client receipt')
         throw new Error('The calculations depend on this name, so it cannot be changed.')
@@ -244,6 +254,7 @@ class SheetTally implements Tally {
       const used = rowsUsing(before.name)
       // A half-done rename has entries under one name only. Under both, they are two real categories.
       if (row && used.length > 0 && rowsUsing(category.name).length > 0) throw taken
+      this.begun.add(step)
       if (!row) await this.append(TABS.categories, cells)
       if (used.length > 0) {
         const newName = this.heading(TABS.entries).map((h) => (text(h) === 'Category' ? category.name : null))
@@ -252,6 +263,7 @@ class SheetTally implements Tally {
       const old = this.rowWith(TABS.categories, before.name)
       const blank = heading.map((h) => (HEADINGS.Categories.includes(text(h)) ? '' : null))
       if (old) await this.change(TABS.categories, [{ row: old, cells: blank }])
+      this.begun.delete(step)
     })
   }
 

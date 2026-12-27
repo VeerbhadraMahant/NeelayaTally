@@ -24,6 +24,7 @@ export function Settings() {
       <BackupReminder link={false} />
 
       <h2>Your sheet</h2>
+      <p>{access.title}</p>
       <p><a href={sheetUrl(sheetId)} target="_blank" rel="noreferrer">Open in Google Sheets</a></p>
       {access.canEdit && (
         <>
@@ -48,6 +49,9 @@ export function Settings() {
   )
 }
 
+/** Closing a form removes the focused button, so move on to the list it came from. */
+const backTo = (id: string) => setTimeout(() => document.getElementById(id)?.focus())
+
 type Act = (job: () => Promise<void>, message: string) => Promise<boolean>
 
 function ProjectList({ act }: { act: Act }) {
@@ -60,7 +64,7 @@ function ProjectList({ act }: { act: Act }) {
     return (
       <section>
         <h2>{editing ? `Change ${partyName(book, editing.number)}` : 'Add project'}</h2>
-        <ProjectForm before={editing} cancel={() => setEditing(undefined)}
+        <ProjectForm before={editing} cancel={() => { setEditing(undefined); backTo('projects') }}
           save={async (after) => {
             if (await act(() => tally.saveProject(editing, after), `Project ${after.number} saved.`)) setEditing(undefined)
           }} />
@@ -69,7 +73,7 @@ function ProjectList({ act }: { act: Act }) {
   }
   return (
     <section>
-      <h2>Projects</h2>
+      <h2 id="projects" tabIndex={-1}>Projects</h2>
       {book.projects.length > 0 && (
         <table>
           <thead><tr><th>Project</th><th>Status</th><th>Change</th></tr></thead>
@@ -158,7 +162,7 @@ function CategoryList({ act }: { act: Act }) {
     return (
       <section>
         <h2>{editing ? `Change ${editing.name}` : 'Add category'}</h2>
-        <CategoryForm before={editing} cancel={() => setEditing(undefined)}
+        <CategoryForm before={editing} cancel={() => { setEditing(undefined); backTo('categories') }}
           save={async (after) => {
             if (await act(() => tally.saveCategory(editing, after), `Category ${after.name} saved.`)) setEditing(undefined)
           }} />
@@ -167,7 +171,7 @@ function CategoryList({ act }: { act: Act }) {
   }
   return (
     <section>
-      <h2>Categories</h2>
+      <h2 id="categories" tabIndex={-1}>Categories</h2>
       <p>Archived categories stay on old entries but cannot be chosen for new ones. The Client receipt names are fixed, because the
         calculations depend on them.</p>
       <table>

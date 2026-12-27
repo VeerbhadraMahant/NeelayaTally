@@ -207,6 +207,22 @@ describe('categories', () => {
     await expect(tally.saveCategory(category('Carpenter'), { ...category('Carpenter'), name: 'Painter' })).rejects.toThrow('already used')
   })
 
+  it('refuses an unused category name too, unless it is finishing its own rename', async () => {
+    const rename = () => tally.saveCategory(category('Carpenter'), { ...category('Carpenter'), name: 'Painter' })
+    await expect(rename()).rejects.toThrow('already used')
+    await expect(tally.saveCategory(null, category('Painter'))).rejects.toThrow('already used')
+    expect(category('Carpenter')).toBeTruthy()
+    expect(tally.loaded.book.entries.some((e) => e.category === 'Painter')).toBe(false)
+  })
+
+  it('accepts a new category again after a lost reply', async () => {
+    const welding = { name: 'Welding', group: 'Labour' as const, archived: false }
+    api.failNext(new Offline(), 'after')
+    await expect(tally.saveCategory(null, welding)).rejects.toThrow(Offline)
+    await tally.saveCategory(null, welding)
+    expect(tally.loaded.book.categories.filter((c) => c.name === 'Welding')).toHaveLength(1)
+  })
+
   it('keeps the names and groups the calculations depend on', async () => {
     api.writes = []
     await expect(tally.saveCategory(category('Design fee'), { ...category('Design fee'), name: 'Fee' })).rejects.toThrow('depend on this name')

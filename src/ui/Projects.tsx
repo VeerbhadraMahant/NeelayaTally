@@ -14,7 +14,7 @@ export function Projects() {
         <table className="stack">
           <thead>
             <tr><th>Project</th><th>Status</th><th className="num">Quoted</th><th className="num">Received</th>
-              <th className="num">Still to come</th><th className="num">Spent</th><th className="num">Expected profit</th><th className="num">Funds left</th></tr>
+              <th className="num">Still to come</th><th className="num">Spent</th><th className="num">Expected profit</th><th className="num">Funds left</th><th className="num">At closing</th></tr>
           </thead>
           <tbody>
             {projects.map((p) => {
@@ -29,6 +29,11 @@ export function Projects() {
                   <td className="num" data-label="Spent"><Rupees paise={t.spent} /></td>
                   <td className="num" data-label="Expected profit"><Rupees paise={t.expectedProfit} />{p.status === 'Active' && ' so far'}</td>
                   <td className="num" data-label="Funds left"><Rupees paise={t.fundsLeft} /></td>
+                  {/* A closed project can make a loss and still have money left in it. */}
+                  <td className="num" data-label="">
+                    {t.loss > 0 && <div>Loss <Rupees paise={t.loss} /></div>}
+                    {t.marginToTake > 0 && <div>Margin to take <Rupees paise={t.marginToTake} /></div>}
+                  </td>
                 </tr>
               )
             })}

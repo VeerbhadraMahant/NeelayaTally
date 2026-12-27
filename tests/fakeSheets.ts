@@ -5,7 +5,7 @@ const filled = (row: Cell[]) => row.some((c) => c !== null && c !== '')
 /** Sheets kept in memory. Tests may read and change `tabs` directly, as a person would by hand. */
 export class FakeSheets implements SheetsApi {
   sheets: Record<string, Record<string, Cell[][]>> = {}
-  who: Access = { canEdit: true, userName: 'Test user', lastBackup: null }
+  who: Access = { title: 'Tally', canEdit: true, userName: 'Test user', lastBackup: null }
   writes: string[] = []
   /** While set, every call fails with it. */
   down: Error | null = null

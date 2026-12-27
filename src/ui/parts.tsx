@@ -30,9 +30,11 @@ export function Alert({ focus, children }: { focus?: boolean; children: ReactNod
 export function Done({ text }: { text: string }) {
   const line = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
-    if (text) line.current?.scrollIntoView({ block: 'center' })
+    if (!text) return
+    line.current?.scrollIntoView({ block: 'center' })
+    line.current?.focus({ preventScroll: true }) // the button that was pressed may be gone
   }, [text])
-  return <p ref={line} role="status" className="done">{text}</p>
+  return <p ref={line} role="status" tabIndex={-1} className="done">{text}</p>
 }
 
 /** Takes the person to the first mistake, which may be off screen. Waits until the messages are on the page. */

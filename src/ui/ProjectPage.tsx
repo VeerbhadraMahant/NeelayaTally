@@ -86,6 +86,7 @@ export function ProjectPage() {
             {owes.map((d) => <tr key={d.to}><th scope="row">Owes {partyName(book, d.to)}</th><td className="num"><Rupees paise={d.amount} /></td></tr>)}
             {owed.map((d) => <tr key={d.owes}><th scope="row">Owed by {partyName(book, d.owes)}</th><td className="num"><Rupees paise={d.amount} /></td></tr>)}
           </tbody></table>
+          {t.marginToTake > 0 && owes.length > 0 && <p>This project still owes money to others. Repay that before taking the margin.</p>}
           {t.marginToTake > 0 && tally.access.canEdit && (
             <p><Link to={addLink({ type: 'Fee or margin taken', amount: t.marginToTake, project: project.number, whoseMoney: null })}>Record margin taken</Link></p>
           )}
