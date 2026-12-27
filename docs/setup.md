@@ -5,6 +5,18 @@ with a test project while developing, and once with the client's own Google acco
 
 Menu names were checked against Google's documentation in December 2026.
 
+## Keeping it free
+
+The app costs nothing to run, as long as these stay true:
+
+- **No billing account** is linked to the Google Cloud project. Skip any free trial that asks for a card.
+- Firebase stays on the **Spark** plan. Do not upgrade to Blaze.
+- The paid **Scaled Tier** for Google's APIs stays off. The default Standard Tier
+  [never produces charges](https://developers.google.com/workspace/guides/quota-pricing).
+- The app uses its free `PROJECT_ID.web.app` address. A custom domain costs money every year.
+
+Going over a free limit slows the app down or stops it until the limit resets. It does not create a bill.
+
 ## 1. Google Cloud project
 
 At [console.cloud.google.com](https://console.cloud.google.com), signed in as whoever will own the app:
@@ -76,6 +88,5 @@ until it can open the project, then remove your own access. Before that, change 
 ## Limits
 
 - Google allows 60 reads and 60 writes a minute for each person. The app uses a few for each save.
-- There is no charge for the Sheets API.
 - Two people changing the same row in the same second is not caught. The app compares the row with the sheet just
   before each save, but Google Sheets cannot lock it.
