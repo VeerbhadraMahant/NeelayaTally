@@ -1,9 +1,10 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { computeLedger } from '../../src/domain/ledger'
-import { ACCOUNTS, ENTRY_TYPES, FIRM, type Book, type Entry } from '../../src/domain/types'
-import { categoriesFor, FIELD_RULES, validateEntry } from '../../src/domain/validate'
+import { ENTRY_TYPES, FIRM, type Book } from '../../src/domain/types'
+import { validateEntry } from '../../src/domain/validate'
 import { fixture } from '../fixture'
+import { bookArb } from '../randomBook'
 
 const rs = (n: number) => n * 100
 const first = (n: number): Book => ({ ...fixture, entries: fixture.entries.slice(0, n) })
@@ -26,7 +27,8 @@ describe('computeLedger', () => {
     expect(l.projects.A).toEqual({ quoted: rs(1100), received: rs(1100), balanceDue: 0, spent: rs(1150),
       labour: rs(900), materials: rs(250), other: 0, profitSoFar: rs(-50), expectedProfit: rs(-50),
       fundsLeft: 0, marginToTake: 0, loss: 0 })
-    expect(l.projects.B.received).toBe(rs(700))
+    // a fee taken is not a cost, and margin is only for closed projects
+    expect(l.projects.B).toMatchObject({ received: rs(700), spent: 0, fundsLeft: rs(450), marginToTake: 0 })
     expect(l.difference).toBe(0)
     expect(l.overspent).toEqual([])
   })
@@ -41,6 +43,16 @@ describe('computeLedger', () => {
     expect(a.projects.A.loss).toBe(rs(50))
     expect(a.debts).toEqual([{ owes: 'C', to: 'B', amount: rs(70) }])
     expect(computeLedger(closed('B')).projects.B.marginToTake).toBe(rs(450))
+  })
+
+  it('keeps what a closed project owes another project', () => {
+    expect(computeLedger(closed('C')).debts).toContainEqual({ owes: 'C', to: 'B', amount: rs(70) })
+  })
+
+  it('does not count opening money as received', () => {
+    const entries = [...fixture.entries, { ...fixture.entries[0], id: 'x', project: 'A' }]
+    expect(computeLedger({ ...fixture, entries }).projects.A).toMatchObject(
+      { received: rs(1100), fundsLeft: rs(500) })
   })
 
   it('skips deleted entries', () => {
@@ -66,36 +78,6 @@ describe('computeLedger', () => {
     expect(computeLedger({ ...fixture, entries }).overspent).toContain('A')
   })
 })
-
-const numbers = fixture.projects.map((p) => p.number)
-
-const entryArb = fc.record({
-  type: fc.constantFrom(...ENTRY_TYPES),
-  amount: fc.integer({ min: 1, max: 10_000_000 }),
-  account: fc.constantFrom(...ACCOUNTS),
-  toAccount: fc.constantFrom(...ACCOUNTS),
-  project: fc.constantFrom(null, ...numbers),
-  whoseMoney: fc.constantFrom(null, FIRM, ...numbers),
-  category: fc.nat(),
-  noAccounts: fc.boolean(),
-  deleted: fc.boolean(),
-}).map(({ category, noAccounts, ...r }): Entry => {
-  const rules = FIELD_RULES[r.type]
-  const project = rules.project === 'none' ? null : r.project
-  const names = categoriesFor(r.type, project, fixture.categories)
-  const blank = r.type === 'Fee or margin taken' && noAccounts
-  return { ...fixture.entries[0], ...r, project,
-    account: rules.account === 'none' || blank ? null : r.account,
-    toAccount: rules.toAccount === 'none' || blank ? null : r.toAccount,
-    whoseMoney: rules.whoseMoney === 'none' ? null : r.whoseMoney,
-    category: rules.category === 'none' ? null : names[category % names.length].name }
-}).filter((e) => validateEntry(e, fixture).length === 0)
-
-const bookArb = fc.record({
-  entries: fc.array(entryArb, { maxLength: 60, size: 'max' }),
-  statuses: fc.tuple(...numbers.map(() => fc.constantFrom('Active' as const, 'Closed' as const))),
-}).map(({ entries, statuses }): Book => ({ ...fixture, entries,
-  projects: fixture.projects.map((p, i) => ({ ...p, status: statuses[i] })) }))
 
 describe('computeLedger on random books', () => {
   it('always reconciles and nets each pair of parties one way', () => {

@@ -113,6 +113,7 @@ describe('similarEntries', () => {
     const others = [e, twin, entry({ id: 'e3', deleted: true }), entry({ id: 'e4', amount: 101 }),
       entry({ id: 'e5', date: '2026-01-16' }), entry({ id: 'e6', project: 'P1' }),
       entry({ id: 'e7', account: 'Cash' })]
-    expect(similarEntries(e, others)).toEqual([twin])
+    const blank = entry({ id: 'e8', project: '' })
+    expect(similarEntries(e, [...others, blank])).toEqual([twin, blank])
   })
 })
