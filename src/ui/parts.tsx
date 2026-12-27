@@ -35,6 +35,10 @@ export function Done({ text }: { text: string }) {
   return <p ref={line} role="status" className="done">{text}</p>
 }
 
+/** Takes the person to the first mistake, which may be off screen. Waits until the messages are on the page. */
+export const goToMistake = (form: HTMLFormElement) =>
+  setTimeout(() => form.querySelector<HTMLElement>('[aria-invalid=true]')?.focus())
+
 /** Shows a long list a hundred at a time. */
 export function useFirst<T>(all: T[]): [T[], ReactNode] {
   const [shown, setShown] = useState(100)

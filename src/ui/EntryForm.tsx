@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { today } from '../domain/dates'
 import { formatRupees, parseRupees, rupeesToType } from '../domain/money'
 import { ACCOUNTS, ENTRY_TYPES, FIRM, type Account, type Entry, type EntryType } from '../domain/types'
 import { categoriesFor, FIELD_RULES, similarEntries, validateEntry, type Problem } from '../domain/validate'
 import { useTally } from './TallyContext'
-import { Alert, dateText, Field } from './parts'
+import { Alert, dateText, Field, goToMistake } from './parts'
 
 const HELP: Record<EntryType, string> = {
   'Money in': 'A client paid you, or the firm earned something.',
@@ -91,14 +91,10 @@ export function EntryForm({ initial, onSave, keepAs, saveLabel = 'Save entry' }:
     return problems.find((p) => p.field === field)?.message
   }
 
-  useEffect(() => {
-    if (showProblems) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus()
-  }, [showProblems])
-
   const save = async (evenIfSimilar: boolean) => {
     if (isSaving.current) return
-    setShowProblems(false)
-    if (problems.length > 0) return setTimeout(() => setShowProblems(true)) // focus the first one again
+    setShowProblems(problems.length > 0)
+    if (problems.length > 0) return goToMistake(form.current!)
     const twins = similarEntries(entry, book.entries)
     if (twins.length > 0 && !evenIfSimilar) return setSimilar(twins)
     isSaving.current = true

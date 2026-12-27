@@ -5,7 +5,7 @@ import { FIRM, GROUPS, type Category, type Group, type Project } from '../domain
 import { BackupReminder } from './Accounts'
 import { sheetUrl } from './Problems'
 import { useTally } from './TallyContext'
-import { dateText, Done, Field, partyName, useFirst } from './parts'
+import { dateText, Done, Field, goToMistake, partyName, useFirst } from './parts'
 
 export function Settings() {
   const { tally, sheetId, run, busy, leave, signOut } = useTally()
@@ -99,7 +99,7 @@ const HINTS: Record<string, string> = {
 }
 
 function ProjectForm({ before, save, cancel }: { before: Project | null; save(p: Project): Promise<void>; cancel(): void }) {
-  const { tally, busy } = useTally()
+  const { busy } = useTally()
   const [number, setNumber] = useState(before?.number ?? '')
   const [client, setClient] = useState(before?.client ?? '')
   const [status, setStatus] = useState<Project['status']>(before?.status ?? 'Active')
@@ -111,22 +111,22 @@ function ProjectForm({ before, save, cancel }: { before: Project | null; save(p:
   const name = number.trim()
   const wrongNumber = before ? undefined
     : !name ? 'Enter a project number.'
-      : name.toLowerCase() === FIRM.toLowerCase() ? `A project cannot be called "${FIRM}".`
-        : tally.loaded.book.projects.some((p) => p.number === name) ? `Project number ${name} is already used.` : undefined
+      // Whether it is already used is for the store to say: it knows a retry of a half-done save from a real clash.
+      : name.toLowerCase() === FIRM.toLowerCase() ? `A project cannot be called "${FIRM}".` : undefined
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setChecked(true)
-    if (wrongNumber || AMOUNTS.some(([key]) => paise(key) === null)) return
+    if (wrongNumber || AMOUNTS.some(([key]) => paise(key) === null)) return void goToMistake(e.currentTarget)
     void save({ number: name, client, status, ...Object.fromEntries(AMOUNTS.map(([key]) => [key, paise(key)])) } as Project)
   }
   return (
     <form noValidate onSubmit={submit}>
       <Field label="Number" error={checked ? wrongNumber : undefined} hint={before ? 'A project keeps its number.' : 'Any short number or code. It cannot be changed later.'}>
-        {(control) => <input {...control} autoComplete="off" readOnly={before !== null} value={number} onChange={(e) => setNumber(e.target.value)} />}
+        {(control) => <input {...control} autoFocus={!before} autoComplete="off" readOnly={before !== null} value={number} onChange={(e) => setNumber(e.target.value)} />}
       </Field>
       <Field label="Client name">
-        {(control) => <input {...control} autoComplete="off" value={client} onChange={(e) => setClient(e.target.value)} />}
+        {(control) => <input {...control} autoFocus={before !== null} autoComplete="off" value={client} onChange={(e) => setClient(e.target.value)} />}
       </Field>
       <Field label="Status" hint={status === 'Closed' ? 'Money left becomes margin to take. A loss is shown on the project, and is no longer owed to the firm.' : undefined}>
         {(control) => (
@@ -203,17 +203,17 @@ function CategoryForm({ before, save, cancel }: { before: Category | null; save(
   const [checked, setChecked] = useState(false)
   const { book } = tally.loaded
   const used = before !== null && book.entries.some((e) => e.category === before.name)
-  const wrong = !name.trim() ? 'Enter a name.'
-    : name.trim() !== before?.name && book.categories.some((c) => c.name === name.trim()) ? `Category ${name.trim()} is already used.` : undefined
-  const submit = (e: FormEvent) => {
+  const wrong = name.trim() ? undefined : 'Enter a name.'
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setChecked(true)
-    if (!wrong) void save({ name: name.trim(), group, archived: before?.archived ?? false })
+    if (wrong) goToMistake(e.currentTarget)
+    else void save({ name: name.trim(), group, archived: before?.archived ?? false })
   }
   return (
     <form noValidate onSubmit={submit}>
       <Field label="Name" error={checked ? wrong : undefined} hint={used ? 'Entries that use this category get the new name too.' : undefined}>
-        {(control) => <input {...control} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}
+        {(control) => <input {...control} autoFocus autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <Field label="Group" hint={used ? 'Entries use this category, so its group cannot be changed.' : undefined}>
         {(control) => (

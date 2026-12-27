@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { addMonths, today } from '../../src/domain/dates'
 import { decode } from '../../src/store/codec'
+import { Offline } from '../../src/store/sheetsApi'
 import { fakeGoogle, openApp } from './openApp'
 
 const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label)
@@ -14,8 +15,10 @@ describe('projects', () => {
     await user.click(press('Add project'))
     await user.click(press('Save project'))
     expect(screen.getByText('Enter a project number.')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(field('Number')))
     await user.type(field('Number'), 'A')
-    expect(screen.getByText('Project number A is already used.')).toBeTruthy()
+    await user.click(press('Save project'))
+    await screen.findByText('Project number A is already used.')
     await user.clear(field('Number'))
     await user.type(field('Number'), 'Firm')
     expect(screen.getByText('A project cannot be called "Firm".')).toBeTruthy()
@@ -54,6 +57,12 @@ describe('projects', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('changed in the sheet')
     expect(field('Client name').value).toBe('Sample client A and family')
     expect(api.writes).toEqual([])
+    await user.click(press('Cancel'))
+    await user.click(press('Edit project A'))
+    expect(field('Client name').value).toBe('Changed by hand')
+    await user.type(field('Client name'), ' twice')
+    await user.click(press('Save project'))
+    await screen.findByText('Project A saved.')
   })
 })
 
@@ -71,7 +80,7 @@ describe('categories', () => {
     await user.click(press('Add category'))
     await user.type(field('Name'), 'Fuel')
     await user.click(press('Save category'))
-    expect(screen.getByText('Category Fuel is already used.')).toBeTruthy()
+    await screen.findByText('Category Fuel is already used.')
     await user.type(field('Name'), ' for site')
     await user.selectOptions(field('Group'), 'Company')
     await user.click(press('Save category'))
@@ -91,6 +100,21 @@ describe('categories', () => {
     expect(names(api).find((c) => c.name === 'Fuel')!.archived).toBe(true)
     await user.click(press('Use again: Fuel'))
     await screen.findByText('Fuel can be chosen again.')
+  })
+
+  it.each([1, 2])('finishes a rename that failed after %i of its 3 steps', async (steps) => {
+    const { user, api } = await openApp('/settings')
+    await user.click(press('Edit category Carpenter'))
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'Carpentry')
+    api.failNext(new Offline(), 'before', steps)
+    await user.click(press('Save category'))
+    await screen.findByRole('alert')
+    expect(api.writes).toHaveLength(steps)
+    await user.click(press('Save category'))
+    await screen.findByText('Category Carpentry saved.')
+    expect(names(api).filter((c) => c.name.startsWith('Carpent')).map((c) => c.name)).toEqual(['Carpentry'])
+    expect(decode(api.tabs).book.entries[4].category).toBe('Carpentry')
   })
 
   it('moves an unused one to another group', async () => {

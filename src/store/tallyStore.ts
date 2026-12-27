@@ -61,7 +61,7 @@ const sameCells = (a: Cell[], b: Cell[]) => JSON.stringify(a) === JSON.stringify
 const sameEntry = (a: Entry, b: Entry) =>
   sameCells(encodeEntry(a, HEADINGS.Entries), encodeEntry(b, HEADINGS.Entries))
 const VIEW_ONLY = 'You can view this sheet but not change it.'
-const CHANGED = 'This was changed in the sheet in the meantime. Refresh and try again.'
+const CHANGED = 'This was changed in the sheet in the meantime, so nothing was saved. Close the form and open it again to see what is there now.'
 const unstamped = (e: Entry): Entry => ({ ...e, changedBy: '', changedAt: '' })
 
 /** A null cell keeps what is there. A row past the end is added. */

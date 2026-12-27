@@ -77,12 +77,12 @@ function AccountBox({ account }: { account: Account }) {
     <section aria-label={account}>
       <h2>{account}</h2>
       <p className="big"><Rupees paise={ledger.accounts[account]} /></p>
-      {real && check && (
+      <div role="status">{real && check && (
         <p className={check.gap === 0 ? 'soft' : 'bad'}>
           {check.gap === 0 ? `Matched the real balance on ${dateText(real.date)}.`
             : `Gap of ${formatRupees(Math.abs(check.gap))}. On ${dateText(real.date)} the real balance was ${formatRupees(real.amount)}, but the entries give ${formatRupees(check.balance)}.`}
         </p>
-      )}
+      )}</div>
       {tally.access.canEdit && (
         <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary>Enter the real balance</summary>
