@@ -24,7 +24,7 @@ export interface Tally {
   addEntry(e: Entry): Promise<void>
   /** Delete and restore are changes too. */
   changeEntry(before: Entry, after: Entry): Promise<void>
-  saveProject(p: Project, isNew: boolean): Promise<void>
+  saveProject(before: Project | null, after: Project): Promise<void>
   saveCategory(before: Category | null, after: Category): Promise<void>
   saveRealBalance(b: RealBalance): Promise<void>
   updateReports(now: Date): Promise<void>
@@ -57,8 +57,10 @@ const tidy = (e: Entry): Entry => ({
   ...e, paidTo: e.paidTo.trim(), note: e.note.trim(), project: e.project?.trim() || null,
   category: e.category?.trim() || null, whoseMoney: e.whoseMoney?.trim() || null,
 })
+const sameCells = (a: Cell[], b: Cell[]) => JSON.stringify(a) === JSON.stringify(b)
 const sameEntry = (a: Entry, b: Entry) =>
-  JSON.stringify(encodeEntry(a, HEADINGS.Entries)) === JSON.stringify(encodeEntry(b, HEADINGS.Entries))
+  sameCells(encodeEntry(a, HEADINGS.Entries), encodeEntry(b, HEADINGS.Entries))
+const CHANGED = 'This was changed in the sheet in the meantime. Refresh and try again.'
 const unstamped = (e: Entry): Entry => ({ ...e, changedBy: '', changedAt: '' })
 
 /** A null cell keeps what is there. A row past the end is added. */
@@ -171,8 +173,8 @@ class SheetTally implements Tally {
     })
   }
 
-  // shortcut: a change made in the moment between reading and writing is not caught; move to a
-  // server if several people edit at once.
+  // shortcut: every save reads the sheet and then writes by row number, so a change or a sort made
+  // in the sheet in that moment is not caught; move to a server if several people edit at once.
   changeEntry(before: Entry, after: Entry): Promise<void> {
     return this.save(async () => {
       const entry = this.stamp({ ...after, id: before.id })
@@ -184,20 +186,21 @@ class SheetTally implements Tally {
     })
   }
 
-  // shortcut: the last save of a project, category or real balance wins; compare first, as entries
-  // do, if several people edit these at once.
-  saveProject(p: Project, isNew: boolean): Promise<void> {
+  saveProject(before: Project | null, after: Project): Promise<void> {
     return this.save(async () => {
-      const project = { ...p, number: p.number.trim(), client: p.client.trim() }
+      const project = { ...after, number: after.number.trim(), client: after.client.trim() }
+      const heading = this.heading(TABS.projects)
       const row = this.rowWith(TABS.projects, project.number)
-      const cells = encodeProject(project, this.heading(TABS.projects))
-      if (!isNew && !row) throw new Error(`Project ${project.number} is no longer in the sheet.`)
-      if (!row) return this.append(TABS.projects, cells)
-      if (isNew) {
-        const current = this.loaded.book.projects.find((x) => x.number === project.number)
-        if (current && JSON.stringify(encodeProject(current, this.heading(TABS.projects))) === JSON.stringify(cells)) return
-        throw new Error(`Project number ${project.number} is already used.`)
+      const cells = encodeProject(project, heading)
+      const current = this.loaded.book.projects.find((p) => p.number === project.number)
+      const isNow = (p: Project) => current !== undefined && sameCells(encodeProject(current, heading), encodeProject(p, heading))
+      if (isNow(project)) return
+      if (!before) {
+        if (row) throw new Error(`Project number ${project.number} is already used.`)
+        return this.append(TABS.projects, cells)
       }
+      if (before.number !== project.number) throw new Error('A project keeps its number.')
+      if (!isNow(before)) throw new Error(CHANGED)
       await this.change(TABS.projects, [{ row, cells }])
     })
   }
@@ -209,13 +212,16 @@ class SheetTally implements Tally {
       const cells = encodeCategory(category, heading)
       const row = this.rowWith(TABS.categories, category.name)
 
+      const isNow = (c: Category) => {
+        const current = this.loaded.book.categories.find((x) => x.name === c.name)
+        return current !== undefined && sameCells(encodeCategory(current, heading), encodeCategory(c, heading))
+      }
+      const isSame = isNow(category)
       if (before?.name === category.name) {
-        if (!row) throw new Error(`Category ${category.name} is no longer in the sheet.`)
+        if (isSame) return
+        if (!isNow(before)) throw new Error(CHANGED)
         return this.change(TABS.categories, [{ row, cells }])
       }
-
-      const existing = this.loaded.book.categories.find((c) => c.name === category.name)
-      const isSame = existing && JSON.stringify(encodeCategory(existing, heading)) === JSON.stringify(cells)
       const taken = new Error(`Category ${category.name} is already used.`)
       if (row && !isSame) throw taken
       if (!before) return row ? undefined : this.append(TABS.categories, cells)

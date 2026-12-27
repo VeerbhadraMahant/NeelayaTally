@@ -20,7 +20,7 @@ beforeEach(async () => {
   api = new FakeSheets()
   id = await createTally(api, 'Tally')
   tally = await openTally(api, id)
-  for (const p of fixture.projects) await tally.saveProject(p, true)
+  for (const p of fixture.projects) await tally.saveProject(null, p)
   api.tabs.Entries.push(...fixture.entries.map((e) => encodeEntry(e, HEADINGS.Entries)))
   await tally.refresh()
   api.writes = []
@@ -144,18 +144,29 @@ describe('a viewer', () => {
 describe('projects', () => {
   it('changes a project and refuses a number that is taken', async () => {
     const [a] = fixture.projects
-    await tally.saveProject({ ...a, client: 'Renamed client' }, false)
+    await tally.saveProject(a, { ...a, client: 'Renamed client' })
     expect(tally.loaded.book.projects[0].client).toBe('Renamed client')
-    await expect(tally.saveProject(a, true)).rejects.toThrow('Project number A is already used.')
-    await expect(tally.saveProject({ ...a, number: 'Firm' }, true)).rejects.toThrow('A project cannot be called "Firm".')
-    await expect(tally.saveProject({ ...a, number: ' ' }, true)).rejects.toThrow('Number is missing.')
+    await expect(tally.saveProject(null, a)).rejects.toThrow('Project number A is already used.')
+    await expect(tally.saveProject(null, { ...a, number: 'Firm' })).rejects.toThrow('A project cannot be called "Firm".')
+    await expect(tally.saveProject(null, { ...a, number: ' ' })).rejects.toThrow('Number is missing.')
+  })
+
+  it('does not overwrite a figure corrected in the sheet while a form was open', async () => {
+    const [a] = fixture.projects
+    api.tabs.Projects[1][column('Projects', 'Spent before')] = 900
+    await expect(tally.saveProject(a, { ...a, client: 'New name' })).rejects.toThrow('changed in the sheet')
+    expect(api.tabs.Projects[1][column('Projects', 'Spent before')]).toBe(900)
+    const plywood = category('Plywood')
+    api.tabs.Categories.find((r) => r[0] === 'Plywood')![2] = true
+    await expect(tally.saveCategory(plywood, { ...plywood, group: 'Labour' })).rejects.toThrow('changed in the sheet')
+    expect(api.writes).toEqual([])
   })
 
   it('adds one project when the reply is lost and the save is tried again', async () => {
     const d = { ...fixture.projects[0], number: 'D' }
     api.failNext(new Offline(), 'after')
-    await expect(tally.saveProject(d, true)).rejects.toThrow(Offline)
-    await tally.saveProject(d, true)
+    await expect(tally.saveProject(null, d)).rejects.toThrow(Offline)
+    await tally.saveProject(null, d)
     expect(tally.loaded.book.projects.map((p) => p.number)).toEqual(['A', 'B', 'C', 'D'])
   })
 })
