@@ -215,6 +215,14 @@ describe('categories', () => {
     expect(tally.loaded.book.entries.some((e) => e.category === 'Painter')).toBe(false)
   })
 
+  it('forgets a failed rename once its new name is a category of its own', async () => {
+    const rename = () => tally.saveCategory(category('Carpenter'), { ...category('Carpenter'), name: 'Joiner' })
+    api.failNext(new Offline(), 'before')
+    await expect(rename()).rejects.toThrow(Offline)
+    await tally.saveCategory(null, { name: 'Joiner', group: 'Labour', archived: false })
+    await expect(rename()).rejects.toThrow('already used')
+  })
+
   it('accepts a new category again after a lost reply', async () => {
     const welding = { name: 'Welding', group: 'Labour' as const, archived: false }
     api.failNext(new Offline(), 'after')

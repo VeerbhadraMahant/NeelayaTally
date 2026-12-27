@@ -5,7 +5,7 @@ import { FIRM, GROUPS, type Category, type Group, type Project } from '../domain
 import { BackupReminder } from './Accounts'
 import { sheetUrl } from './Problems'
 import { useTally } from './TallyContext'
-import { dateText, Done, Field, goToMistake, partyName, useFirst } from './parts'
+import { dateText, Done, Field, goToMistake, partyName, useFirst, useSaving } from './parts'
 
 export function Settings() {
   const { tally, sheetId, run, busy, leave, signOut } = useTally()
@@ -103,7 +103,7 @@ const HINTS: Record<string, string> = {
 }
 
 function ProjectForm({ before, save, cancel }: { before: Project | null; save(p: Project): Promise<void>; cancel(): void }) {
-  const { busy } = useTally()
+  const [saving, track] = useSaving()
   const [number, setNumber] = useState(before?.number ?? '')
   const [client, setClient] = useState(before?.client ?? '')
   const [status, setStatus] = useState<Project['status']>(before?.status ?? 'Active')
@@ -122,10 +122,10 @@ function ProjectForm({ before, save, cancel }: { before: Project | null; save(p:
     e.preventDefault()
     setChecked(true)
     if (wrongNumber || AMOUNTS.some(([key]) => paise(key) === null)) return void goToMistake(e.currentTarget)
-    void save({ number: name, client, status, ...Object.fromEntries(AMOUNTS.map(([key]) => [key, paise(key)])) } as Project)
+    void track(save({ number: name, client, status, ...Object.fromEntries(AMOUNTS.map(([key]) => [key, paise(key)])) } as Project))
   }
   return (
-    <form noValidate onSubmit={submit}>
+    <form noValidate onSubmit={submit}><fieldset disabled={saving}>
       <Field label="Number" error={checked ? wrongNumber : undefined} hint={before ? 'A project keeps its number.' : 'Any short number or code. It cannot be changed later.'}>
         {(control) => <input {...control} autoFocus={!before} autoComplete="off" readOnly={before !== null} value={number} onChange={(e) => setNumber(e.target.value)} />}
       </Field>
@@ -147,10 +147,10 @@ function ProjectForm({ before, save, cancel }: { before: Project | null; save(p:
         </Field>
       ))}
       <div className="actions">
-        <button className="main" disabled={busy}>Save project</button>
+        <button className="main">Save project</button>
         <button type="button" onClick={cancel}>Cancel</button>
       </div>
-    </form>
+    </fieldset></form>
   )
 }
 
@@ -201,7 +201,8 @@ function CategoryList({ act }: { act: Act }) {
 }
 
 function CategoryForm({ before, save, cancel }: { before: Category | null; save(c: Category): Promise<void>; cancel(): void }) {
-  const { tally, busy } = useTally()
+  const { tally } = useTally()
+  const [saving, track] = useSaving()
   const [name, setName] = useState(before?.name ?? '')
   const [group, setGroup] = useState<Group>(before?.group ?? 'Labour')
   const [checked, setChecked] = useState(false)
@@ -212,10 +213,10 @@ function CategoryForm({ before, save, cancel }: { before: Category | null; save(
     e.preventDefault()
     setChecked(true)
     if (wrong) goToMistake(e.currentTarget)
-    else void save({ name: name.trim(), group, archived: before?.archived ?? false })
+    else void track(save({ name: name.trim(), group, archived: before?.archived ?? false }))
   }
   return (
-    <form noValidate onSubmit={submit}>
+    <form noValidate onSubmit={submit}><fieldset disabled={saving}>
       <Field label="Name" error={checked ? wrong : undefined} hint={used ? 'Entries that use this category get the new name too.' : undefined}>
         {(control) => <input {...control} autoFocus autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
@@ -227,9 +228,9 @@ function CategoryForm({ before, save, cancel }: { before: Category | null; save(
         )}
       </Field>
       <div className="actions">
-        <button className="main" disabled={busy}>Save category</button>
+        <button className="main">Save category</button>
         <button type="button" onClick={cancel}>Cancel</button>
       </div>
-    </form>
+    </fieldset></form>
   )
 }

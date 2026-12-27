@@ -7,7 +7,7 @@ import { ACCOUNTS, FIRM, type Account } from '../domain/types'
 import { dateToSerial } from '../store/codec'
 import { Lines } from './Lines'
 import { useTally } from './TallyContext'
-import { Alert, dateText, Field, partyName, Rupees } from './parts'
+import { Alert, dateText, Field, partyName, Rupees, useSaving } from './parts'
 
 export function Accounts() {
   const { tally, ledger } = useTally()
@@ -57,15 +57,15 @@ export function Accounts() {
 }
 
 function AccountBox({ account }: { account: Account }) {
-  const { tally, ledger, run, busy } = useTally()
+  const { tally, ledger, run } = useTally()
+  const [saving, track] = useSaving()
   const [amount, setAmount] = useState('')
   const [wrong, setWrong] = useState(false)
   const [open, setOpen] = useState(false)
   const real = tally.loaded.real.find((r) => r.account === account)
   const check = real && compareReal(tally.loaded.book, real)
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
+  const save = async () => {
     const paise = parseRupees(amount)
     setWrong(paise === null)
     if (paise === null || await run(() => tally.saveRealBalance({ account, amount: paise, date: today() }))) return
@@ -86,12 +86,12 @@ function AccountBox({ account }: { account: Account }) {
       {tally.access.canEdit && (
         <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary>Enter the real balance</summary>
-          <form noValidate onSubmit={save}>
+          <form noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); void track(save()) }}><fieldset disabled={saving}>
             <Field label={`Real ${account} balance now`} error={wrong ? 'Type a plain amount, such as 1,250.50.' : undefined}>
               {(control) => <input {...control} inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />}
             </Field>
-            <button disabled={busy}>Save real balance</button>
-          </form>
+            <button>Save real balance</button>
+          </fieldset></form>
         </details>
       )}
     </section>

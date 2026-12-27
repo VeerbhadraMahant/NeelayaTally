@@ -16,10 +16,25 @@ export function Field(props: { label: string; hint?: string; error?: string; chi
   )
 }
 
+/** A background refresh must not take the page or the keyboard away from someone who is typing. A form that is
+    being saved is disabled, so it does not count. */
+const isTyping = () => document.activeElement?.matches('input:not(:disabled), select:not(:disabled)') ?? false
+
+/** True while the job runs. Disable the form with it: what is typed meanwhile would be lost. */
+export function useSaving(): [boolean, (job: Promise<unknown>) => Promise<void>] {
+  const [saving, setSaving] = useState(false)
+  return [saving, async (job) => {
+    setSaving(true)
+    await job
+    setSaving(false)
+  }]
+}
+
 /** A message that must not be missed: it scrolls into view, as the button that caused it may be far below. */
 export function Alert({ focus, children }: { focus?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (isTyping()) return
     box.current?.scrollIntoView({ block: 'center' })
     if (focus) box.current?.focus({ preventScroll: true })
   }, [focus])
@@ -30,7 +45,7 @@ export function Alert({ focus, children }: { focus?: boolean; children: ReactNod
 export function Done({ text }: { text: string }) {
   const line = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
-    if (!text) return
+    if (!text || isTyping()) return
     line.current?.scrollIntoView({ block: 'center' })
     line.current?.focus({ preventScroll: true }) // the button that was pressed may be gone
   }, [text])

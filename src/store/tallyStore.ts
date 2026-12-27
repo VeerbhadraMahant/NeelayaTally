@@ -87,6 +87,10 @@ class SheetTally implements Tally {
 
   constructor(private api: SheetsApi, private sheetId: string) {}
 
+  private finish(name: string) {
+    for (const step of this.begun) if (JSON.parse(step)[1] === name) this.begun.delete(step)
+  }
+
   /** One job at a time, so a double tap cannot add the same entry twice. */
   private queue(job: () => Promise<void>): Promise<void> {
     const run = this.last.then(job)
@@ -235,7 +239,7 @@ class SheetTally implements Tally {
       if (!before) {
         this.begun.add(step)
         if (!row) await this.append(TABS.categories, cells)
-        this.begun.delete(step)
+        this.finish(category.name)
         return
       }
 
@@ -263,7 +267,7 @@ class SheetTally implements Tally {
       const old = this.rowWith(TABS.categories, before.name)
       const blank = heading.map((h) => (HEADINGS.Categories.includes(text(h)) ? '' : null))
       if (old) await this.change(TABS.categories, [{ row: old, cells: blank }])
-      this.begun.delete(step)
+      this.finish(category.name)
     })
   }
 

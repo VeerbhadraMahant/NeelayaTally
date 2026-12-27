@@ -91,6 +91,18 @@ describe('while it is open', () => {
     vi.restoreAllMocks()
   })
 
+  it('does not take the cursor away when a background refresh fails', async () => {
+    const { user, api } = await openApp('/add')
+    await user.type(screen.getByLabelText('Amount'), '7')
+    api.down = new Offline()
+    const later = Date.now() + 120_000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await screen.findByRole('alert')
+    expect(document.activeElement).toBe(screen.getByLabelText('Amount'))
+    vi.restoreAllMocks()
+  })
+
   it('explains a sheet that is gone and offers another', async () => {
     const { user, api, google } = await openApp('/entries')
     api.down = new SheetGone('This sheet is not there, or is not shared with you.')
