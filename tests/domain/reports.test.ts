@@ -86,6 +86,19 @@ describe('monthlyTally and trend', () => {
     expect(t).toMatchObject({ projects: rs(1150), company: rs(40) })
   })
 
+  it('counts personal spending and its refund, each day in its own month', () => {
+    const spend = { ...fixture.entries[7], category: 'Medical', whoseMoney: null }
+    const entries = [
+      { ...spend, date: '2026-11-30', amount: rs(1) },
+      { ...spend, date: '2026-12-01', amount: rs(20) },
+      { ...spend, date: '2026-12-31', amount: rs(300) },
+      { ...spend, date: '2026-12-31', amount: rs(5), type: 'Vendor refund' as const },
+      { ...spend, date: '2027-01-01', amount: rs(4000) },
+    ]
+    expect(monthlyTally({ ...fixture, entries }, '2026-12')).toEqual(
+      { rows: [{ category: 'Medical', group: 'Personal', amount: rs(315) }], ...zero, personal: rs(315) })
+  })
+
   it('treats an empty project as blank and skips deleted entries', () => {
     expect(monthlyTally(change((e) => ({ project: e.project ?? '' })), '2026-12'))
       .toEqual(monthlyTally(fixture, '2026-12'))

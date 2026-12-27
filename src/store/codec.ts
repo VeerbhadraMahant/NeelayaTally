@@ -66,11 +66,11 @@ class Row {
   }
 
   /** Paise. A blank cell is null. */
-  money(heading: string): number | null {
+  money(heading: string, canBeNegative = false): number | null {
     const c = this.at(heading)
     if (typeof c === 'number') {
       const paise = Math.round(c * 100)
-      if (Math.abs(c * 100 - paise) < 0.001) return paise
+      if (Math.abs(c * 100 - paise) < 0.001 && (paise >= 0 || canBeNegative)) return paise
     } else {
       const text = this.text(heading)
       if (!text) return null
@@ -86,8 +86,10 @@ class Row {
     const text = this.text(heading)
     const date = typeof c === 'number' && Number.isInteger(c) && c > 0 && c < 100_000 ? serialToDate(c) : text
     // Text such as 12/06/2026 could be June or December, so it is never guessed.
+    // Day numbers under 2000 are far more likely to be an amount in the wrong column.
     if (isDate(date) && date >= '2000-01-01') return date
-    this.messages.push(text ? `${heading} "${text}" is not a clear date.` : `${heading} is missing.`)
+    this.messages.push(!text ? `${heading} is missing.`
+      : isDate(date) ? `${heading} "${date}" is before the year 2000.` : `${heading} "${text}" is not a clear date.`)
     return ''
   }
 
@@ -106,7 +108,11 @@ export function decode(raw: Record<string, Cell[][]>): Loaded {
   function readTab<T>(tab: TabName, read: (row: Row) => T): T[] {
     const [heading = [], ...rows] = raw[tab] ?? []
     const names = heading.map((h) => String(h ?? '').trim())
-    for (const h of HEADINGS[tab]) if (!names.includes(h)) throw new MissingHeading(tab, h)
+    for (const h of HEADINGS[tab]) {
+      if (!names.includes(h)) throw new MissingHeading(tab, h)
+      // With two, the app could read one and overwrite the other.
+      if (names.indexOf(h) !== names.lastIndexOf(h)) throw new Error(`The "${tab}" tab has two "${h}" columns.`)
+    }
     return rows.flatMap((cells, i) => {
       if (HEADINGS[tab].every((h) => isBlank(cells[names.indexOf(h)]))) return []
       const row = new Row(i + 2, (h) => cells[names.indexOf(h)])
@@ -148,10 +154,11 @@ export function decode(raw: Record<string, Cell[][]>): Loaded {
     return { name, group: group ?? 'Company', archived: r.flag('Archived') }
   })
 
+  const typed = new Set<string>()
   const real = readTab(TABS.real, (r): RealBalance => {
+    unique(typed, r.text('Account'), r, 'Account')
     const account = r.oneOf('Account', ACCOUNTS)
-    if (!r.text('Account')) r.messages.push('Account is missing.')
-    const amount = r.money('Real balance')
+    const amount = r.money('Real balance', true)
     if (!r.text('Real balance')) r.messages.push('Real balance is missing.')
     return { account: account ?? 'Current', amount: amount ?? 0, date: r.date('Date typed') }
   })
@@ -195,7 +202,10 @@ export function decode(raw: Record<string, Cell[][]>): Loaded {
 
 /** Follows the sheet's own column order. A column the app does not know gets null: leave it alone. */
 const encode = (values: Record<string, Cell>, heading: Cell[]): Cell[] =>
-  heading.map((h) => values[String(h ?? '').trim()] ?? null)
+  heading.map((h) => {
+    const name = String(h ?? '').trim()
+    return Object.hasOwn(values, name) ? values[name] : null
+  })
 
 export const encodeEntry = (e: Entry, heading: Cell[]): Cell[] => encode({
   ID: e.id, Date: dateToSerial(e.date), Type: e.type, Amount: e.amount / 100,

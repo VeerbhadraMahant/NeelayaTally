@@ -46,6 +46,20 @@ describe('decode', () => {
     expect(() => decode({ ...raw(), Projects: [] })).toThrow('The "Projects" tab has no "Number" column.')
   })
 
+  it('stops when a heading is there twice', () => {
+    const all = raw()
+    all.Entries[0].push(' Note ')
+    expect(() => decode(all)).toThrow('The "Entries" tab has two "Note" columns.')
+  })
+
+  it('accepts spaces around headings and ignores columns it does not know', () => {
+    const all = raw()
+    all.Entries[0][3] = ' Amount '
+    all.Entries.forEach((r, i) => r.push(i === 0 ? 'My notes' : 'mine'))
+    expect(decode(all).book).toEqual(fixture)
+    expect(encodeEntry(fixture.entries[0], all.Entries[0])[3]).toBe(500)
+  })
+
   it.each<[Cell, number]>([['1,20,000', 12000000], ['₹500', 50000], [0.1 + 0.2, 30], [1234567.89, 123456789]])(
     'reads the amount %s', (cell, paise) => {
       const { book, problems } = decode(withCell('Entries', 2, 'Amount', cell))
@@ -107,15 +121,20 @@ describe('decode', () => {
     expect(noC.problems.map((p) => [p.tab, p.row])).toEqual([['Projects', 4], ['Entries', 17]])
     expect(decode(withCell('Projects', 4, 'Number', 'Firm')).problems[0].tab).toBe('Projects')
     expect(decode(withCell('Projects', 4, 'Number', 'A')).problems[0].tab).toBe('Projects')
+    expect(decode(withCell('Projects', 4, 'Design quote', -5)).problems[0].tab).toBe('Projects')
+    expect(decode(withCell('Categories', 3, 'Name', 'Design fee')).problems[0].tab).toBe('Categories')
     expect(decode(withCell('Categories', 2, 'Group', 'Odd')).problems[0].tab).toBe('Categories')
     expect(decode(withCell('Real balances', 2, 'Account', 'Bank')).problems[0].tab).toBe('Real balances')
+    const twice = raw()
+    twice['Real balances'].push([...twice['Real balances'][1]])
+    expect(decode(twice).problems).toMatchObject([{ tab: 'Real balances', row: 3 }])
   })
 })
 
 describe('encode', () => {
   it('leaves unknown columns alone and clears blank fields', () => {
-    const row = encodeEntry(fixture.entries[0], ['My notes', 'Project', 'Amount', null])
-    expect(row).toEqual([null, '', 500, null])
+    const row = encodeEntry(fixture.entries[0], ['My notes', 'Project', 'Amount', null, 'constructor'])
+    expect(row).toEqual([null, '', 500, null, null])
   })
 })
 
