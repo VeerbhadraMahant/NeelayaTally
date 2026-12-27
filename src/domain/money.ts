@@ -16,3 +16,6 @@ export function formatRupees(paise: number): string {
   })
   return `${paise < 0 ? '-' : ''}₹${rupees}`
 }
+
+/** For filling an input: no sign for rupees and no commas. */
+export const rupeesToType = (paise: number): string => (paise / 100).toFixed(paise % 100 === 0 ? 0 : 2)

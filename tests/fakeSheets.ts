@@ -7,6 +7,8 @@ export class FakeSheets implements SheetsApi {
   sheets: Record<string, Record<string, Cell[][]>> = {}
   who: Access = { canEdit: true, userName: 'Test user', lastBackup: null }
   writes: string[] = []
+  /** While set, every call fails with it. */
+  down: Error | null = null
   backups: string[] = []
   private failure: { error: Error; when: 'before' | 'after'; skip: number } | null = null
 
@@ -20,6 +22,7 @@ export class FakeSheets implements SheetsApi {
   }
 
   private async write(what: string, job: () => void) {
+    if (this.down) throw this.down
     const f = this.failure
     const fails = f && f.skip-- === 0
     if (fails) this.failure = null
@@ -36,10 +39,12 @@ export class FakeSheets implements SheetsApi {
   }
 
   async access() {
+    if (this.down) throw this.down
     return { ...this.who }
   }
 
   async read(id: string, tabs: string[]) {
+    if (this.down) throw this.down
     return structuredClone(Object.fromEntries(tabs.map((t) => [t, this.sheets[id][t] ?? []])))
   }
 
