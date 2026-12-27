@@ -1,0 +1,5 @@
+# Client financial data and recordings: never commit
+*.xlsx
+*.xls
+*.csv
+*.m4a
