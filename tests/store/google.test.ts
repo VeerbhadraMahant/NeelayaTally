@@ -145,6 +145,9 @@ describe('failures', () => {
     await expect(read([400, { error: { message: 'Bad range' } }])).rejects.toThrow('Google refused the request: Bad range')
     await expect(read([403, { error: { message: 'API not enabled', details: [{ reason: 'SERVICE_DISABLED' }] } }]))
       .rejects.toThrow('API not enabled')
+    await expect(read([403, { error: { message: 'Drive is full', errors: [{ reason: 'storageQuotaExceeded' }] } }]))
+      .rejects.toThrow('Drive is full')
+    await expect(read([403, { error: { errors: [{ reason: 'insufficientFilePermissions' }] } }])).rejects.toThrow(SheetGone)
   })
 
   it.each([429, 503, [403, { error: { errors: [{ reason: 'userRateLimitExceeded' }] } }] as [number, object]])(
@@ -172,7 +175,7 @@ describe('failures', () => {
 })
 
 describe('pickSheet', () => {
-  it.each([[{ action: 'picked', docs: [{ id: 'chosen' }] }, 'chosen'], [{ action: 'cancel' }, null]])(
+  it.each([[{ action: 'picked', docs: [{ id: 'chosen' }] }, 'chosen'], [{ action: 'cancel' }, null], [{ action: 'error' }, 'refused']])(
     'handles %o', async (reply, expected) => {
       const used: Record<string, unknown> = {}
       const chain: any = new Proxy({}, { get: (_, name) => (value: unknown) => {
@@ -181,7 +184,7 @@ describe('pickSheet', () => {
       } })
       vi.stubGlobal('gapi', {})
       vi.stubGlobal('google', { ...globalThis.google, picker: { ViewId: { SPREADSHEETS: 'sheets' }, PickerBuilder: function () { return chain } } })
-      expect(await pickSheet()).toBe(expected)
+      expect(await pickSheet().catch(() => 'refused')).toBe(expected)
       expect(used).toMatchObject({ addView: 'sheets', setOAuthToken: 'abc' })
     })
 })

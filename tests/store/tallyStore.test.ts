@@ -137,6 +137,7 @@ describe('a viewer', () => {
     expect(tally.loaded.book.entries).toHaveLength(fixture.entries.length + 1)
     await expect(tally.addEntry(fuel)).rejects.toThrow('You can view this sheet but not change it.')
     await expect(tally.updateReports(new Date())).rejects.toThrow('You can view this sheet but not change it.')
+    await expect(tally.backup('2026-12-27')).rejects.toThrow('You can view this sheet but not change it.')
     expect(api.writes).toEqual([])
   })
 })
@@ -159,6 +160,7 @@ describe('projects', () => {
     const plywood = category('Plywood')
     api.tabs.Categories.find((r) => r[0] === 'Plywood')![2] = true
     await expect(tally.saveCategory(plywood, { ...plywood, group: 'Labour' })).rejects.toThrow('changed in the sheet')
+    await expect(tally.saveCategory(plywood, { ...plywood, name: 'Timber' })).rejects.toThrow('changed in the sheet')
     expect(api.writes).toEqual([])
   })
 

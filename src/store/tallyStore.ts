@@ -60,6 +60,7 @@ const tidy = (e: Entry): Entry => ({
 const sameCells = (a: Cell[], b: Cell[]) => JSON.stringify(a) === JSON.stringify(b)
 const sameEntry = (a: Entry, b: Entry) =>
   sameCells(encodeEntry(a, HEADINGS.Entries), encodeEntry(b, HEADINGS.Entries))
+const VIEW_ONLY = 'You can view this sheet but not change it.'
 const CHANGED = 'This was changed in the sheet in the meantime. Refresh and try again.'
 const unstamped = (e: Entry): Entry => ({ ...e, changedBy: '', changedAt: '' })
 
@@ -92,7 +93,7 @@ class SheetTally implements Tally {
   /** Every save starts from what is in the sheet now. */
   private save(job: () => Promise<void>): Promise<void> {
     return this.queue(async () => {
-      if (!this.access.canEdit) throw new Error('You can view this sheet but not change it.')
+      if (!this.access.canEdit) throw new Error(VIEW_ONLY)
       await this.load()
       await job()
     })
@@ -228,6 +229,8 @@ class SheetTally implements Tally {
 
       if (before.group === 'Client receipt')
         throw new Error('The calculations depend on this name, so it cannot be changed.')
+      // Its row is already gone when only the last reply of an earlier try was lost.
+      if (this.rowWith(TABS.categories, before.name) && !isNow(before)) throw new Error(CHANGED)
       if (before.group !== category.group)
         throw new Error('Change the name and the group one at a time.')
 
@@ -250,6 +253,7 @@ class SheetTally implements Tally {
     })
   }
 
+  // shortcut: the last real balance typed wins; compare first, as projects do, if several people type them.
   saveRealBalance(b: RealBalance): Promise<void> {
     return this.save(async () => {
       const row = this.rowWith(TABS.real, b.account)
@@ -265,6 +269,7 @@ class SheetTally implements Tally {
 
   backup(date: string): Promise<void> {
     return this.queue(async () => {
+      if (!this.access.canEdit) throw new Error(VIEW_ONLY)
       await this.api.backup(this.sheetId, `Tally backup ${date}`, date)
       this.access = { ...this.access, lastBackup: date }
     })

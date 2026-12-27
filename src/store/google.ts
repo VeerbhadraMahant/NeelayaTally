@@ -22,7 +22,9 @@ declare global {
     }): { requestAccessToken(): void } } }
     picker?: { PickerBuilder: new () => Builder; ViewId: { SPREADSHEETS: unknown } }
   } | undefined
-  var gapi: { load(name: string, options: { callback(): void; onerror(): void }): void } | undefined
+  var gapi: { load(name: string, options: {
+    callback(): void; onerror(): void; timeout: number; ontimeout(): void
+  }): void } | undefined
 }
 
 let token: { value: string; until: number } | null = null
@@ -76,12 +78,13 @@ export async function pickSheet(): Promise<string | null> {
   if (!isConnected()) throw new NeedsReconnect('Connect to Google first.')
   if (!globalThis.gapi) await loadScript('https://apis.google.com/js/api.js')
   if (!globalThis.google?.picker) {
-    await new Promise<void>((resolve, reject) => globalThis.gapi!.load('picker', {
-      callback: resolve, onerror: () => reject(new Offline('Could not reach Google.')),
-    }))
+    await new Promise<void>((resolve, reject) => {
+      const onerror = () => reject(new Offline('Could not reach Google.'))
+      globalThis.gapi!.load('picker', { callback: resolve, onerror, timeout: 30_000, ontimeout: onerror })
+    })
   }
   const { PickerBuilder, ViewId } = globalThis.google!.picker!
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     new PickerBuilder()
       .addView(ViewId.SPREADSHEETS)
       .setOAuthToken(token!.value)
@@ -90,6 +93,7 @@ export async function pickSheet(): Promise<string | null> {
       .setCallback((r) => {
         if (r.action === 'picked') resolve(r.docs?.[0]?.id ?? null)
         if (r.action === 'cancel') resolve(null)
+        if (r.action === 'error') reject(new Error('Google could not show your sheets. Try again.'))
       })
       .build().setVisible(true)
   })
@@ -148,8 +152,9 @@ export function googleSheets(fetchFn: typeof fetch = (...a) => fetch(...a)): She
         token = null
         throw new NeedsReconnect('Connect to Google again.')
       }
-      const notSetUp = reasons.some((r) => /SERVICE_DISABLED|accessNotConfigured/.test(r))
-      if (status === 404 || (status === 403 && !notSetUp))
+      // Other reasons, such as a full Drive or an API that is not switched on, come with their own message.
+      const noAccess = reasons.every((r) => /forbidden|permission|notAuthorized/i.test(r))
+      if (status === 404 || (status === 403 && noAccess))
         throw new SheetGone('This sheet is not there, or is not shared with you.')
       throw new Error(`Google refused the request: ${error?.message ?? status}`)
     }
