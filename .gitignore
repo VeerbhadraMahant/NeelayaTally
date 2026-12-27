@@ -1,0 +1,13 @@
+# Client financial data and recordings: never commit
+*.xlsx
+*.xls
+*.csv
+*.m4a
+
+# Build output, dependencies, local settings
+node_modules
+dist
+.env*
+!.env.example
+test-results
+playwright-report

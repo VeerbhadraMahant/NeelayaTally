@@ -1,0 +1,22 @@
+{
+  "hosting": {
+    "public": "dist",
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' https://accounts.google.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; frame-src https://accounts.google.com https://docs.google.com https://content.googleapis.com; connect-src 'self' https://accounts.google.com https://apis.google.com https://sheets.googleapis.com https://www.googleapis.com; img-src 'self' data: https://*.gstatic.com https://*.googleusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+          },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      },
+      {
+        "source": "/assets/**",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      }
+    ]
+  }
+}
