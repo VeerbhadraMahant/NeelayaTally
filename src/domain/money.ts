@@ -1,0 +1,17 @@
+/** Rupee text to whole paise; null if it is not a plain non-negative amount. */
+export function parseRupees(text: string): number | null {
+  const plain = text.trim().replace(/^₹\s*/, '').replace(/,/g, '')
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(plain)
+  if (!match) return null
+  const paise = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
+  return Number.isSafeInteger(paise) ? paise : null
+}
+
+export function formatRupees(paise: number): string {
+  const digits = paise % 100 === 0 ? 0 : 2
+  const rupees = (Math.abs(paise) / 100).toLocaleString('en-IN', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })
+  return `${paise < 0 ? '-' : ''}₹${rupees}`
+}

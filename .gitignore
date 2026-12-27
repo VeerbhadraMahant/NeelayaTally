@@ -3,3 +3,10 @@
 *.xls
 *.csv
 *.m4a
+
+# Build output, dependencies, local settings
+node_modules
+dist
+.env*
+test-results
+playwright-report
