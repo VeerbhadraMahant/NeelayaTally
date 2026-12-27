@@ -6,10 +6,12 @@ describe('parseRupees', () => {
     expect(parseRupees('1,20,000.50')).toBe(12000050)
     expect(parseRupees('₹ 500')).toBe(50000)
     expect(parseRupees('0.1')).toBe(10)
+    expect(parseRupees('120,000')).toBe(12000000)
+    expect(parseRupees('1,000')).toBe(100000)
   })
 
   it('rejects anything else', () => {
-    for (const bad of ['', 'abc', '1.234', '1.2.3', '12-', '-5', '1 2', '99999999999999999'])
+    for (const bad of ['', 'abc', '1.234', '1.2.3', '12-', '-5', '1 2', '1,50', '1,,000', '99999999999999999'])
       expect(parseRupees(bad), bad).toBeNull()
   })
 })

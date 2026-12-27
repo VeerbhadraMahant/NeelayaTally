@@ -1,9 +1,10 @@
 /** Rupee text to whole paise; null if it is not a plain non-negative amount. */
 export function parseRupees(text: string): number | null {
-  const plain = text.trim().replace(/^₹\s*/, '').replace(/,/g, '')
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(plain)
+  const plain = text.trim().replace(/^₹\s*/, '')
+  // Commas must group digits (1,20,000 or 120,000), so a slip like 1,50 is not read as 150.
+  const match = /^(\d+|\d{1,3}(?:,\d{2,3})*,\d{3})(?:\.(\d{1,2}))?$/.exec(plain)
   if (!match) return null
-  const paise = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
+  const paise = Number(match[1].replaceAll(',', '')) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
   return Number.isSafeInteger(paise) ? paise : null
 }
 
