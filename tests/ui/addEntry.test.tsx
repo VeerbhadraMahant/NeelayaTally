@@ -127,6 +127,17 @@ describe('Add entry', () => {
     vi.restoreAllMocks()
   })
 
+  it('goes to the duplicate warning when Enter is pressed in a field', async () => {
+    const app = await openApp('/add')
+    await fill(app, petrol)
+    await app.user.click(save())
+    await screen.findByText(/^Saved/)
+    await fill(app, petrol)
+    await app.user.type(field('Amount'), '{Enter}')
+    const warning = await screen.findByRole('alert')
+    expect(document.activeElement).toBe(warning)
+  })
+
   it('warns about a likely duplicate but can save it', async () => {
     const app = await openApp('/add')
     await fill(app, petrol)

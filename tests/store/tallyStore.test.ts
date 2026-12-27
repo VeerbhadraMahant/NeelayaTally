@@ -223,6 +223,16 @@ describe('categories', () => {
     await expect(rename()).rejects.toThrow('already used')
   })
 
+  it('forgets a failed rename even when the reply to adding that name is lost', async () => {
+    const rename = () => tally.saveCategory(category('Carpenter'), { ...category('Carpenter'), name: 'Joiner' })
+    api.failNext(new Offline(), 'before')
+    await expect(rename()).rejects.toThrow(Offline)
+    api.failNext(new Offline(), 'after')
+    await expect(tally.saveCategory(null, { name: 'Joiner', group: 'Labour', archived: false })).rejects.toThrow(Offline)
+    await tally.refresh()
+    await expect(rename()).rejects.toThrow('already used')
+  })
+
   it('accepts a new category again after a lost reply', async () => {
     const welding = { name: 'Welding', group: 'Labour' as const, archived: false }
     api.failNext(new Offline(), 'after')

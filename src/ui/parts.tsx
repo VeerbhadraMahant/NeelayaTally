@@ -20,10 +20,14 @@ export function Field(props: { label: string; hint?: string; error?: string; chi
     being saved is disabled, so it does not count. */
 const isTyping = () => document.activeElement?.matches('input:not(:disabled), select:not(:disabled)') ?? false
 
+/** Pressing Enter in a field leaves the cursor there. After a save, the answer matters more than the field. */
+export const stopTyping = () => (document.activeElement as HTMLElement | null)?.blur()
+
 /** True while the job runs. Disable the form with it: what is typed meanwhile would be lost. */
 export function useSaving(): [boolean, (job: Promise<unknown>) => Promise<void>] {
   const [saving, setSaving] = useState(false)
   return [saving, async (job) => {
+    stopTyping()
     setSaving(true)
     await job
     setSaving(false)

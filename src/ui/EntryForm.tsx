@@ -4,7 +4,7 @@ import { formatRupees, parseRupees, rupeesToType } from '../domain/money'
 import { ACCOUNTS, ENTRY_TYPES, FIRM, type Account, type Entry, type EntryType } from '../domain/types'
 import { categoriesFor, FIELD_RULES, similarEntries, validateEntry, type Problem } from '../domain/validate'
 import { useTally } from './TallyContext'
-import { Alert, dateText, Field, goToMistake } from './parts'
+import { Alert, dateText, Field, goToMistake, stopTyping } from './parts'
 
 const HELP: Record<EntryType, string> = {
   'Money in': 'A client paid you, or the firm earned something.',
@@ -93,6 +93,7 @@ export function EntryForm({ initial, onSave, keepAs, saveLabel = 'Save entry' }:
 
   const save = async (evenIfSimilar: boolean) => {
     if (isSaving.current) return
+    stopTyping()
     setShowProblems(problems.length > 0)
     if (problems.length > 0) return goToMistake(form.current!)
     const twins = similarEntries(entry, book.entries)

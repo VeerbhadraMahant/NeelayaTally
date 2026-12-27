@@ -237,6 +237,7 @@ class SheetTally implements Tally {
       const step = JSON.stringify([before?.name, category.name])
       if (row && !(isSame && this.begun.has(step))) throw taken
       if (!before) {
+        this.finish(category.name) // from here on the name is its own category, not half of a rename
         this.begun.add(step)
         if (!row) await this.append(TABS.categories, cells)
         this.finish(category.name)
