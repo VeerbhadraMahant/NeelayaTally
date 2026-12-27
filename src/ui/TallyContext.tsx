@@ -72,13 +72,14 @@ export function TallyProvider(props: {
   // Shows what was changed on another device when the app comes back to the front.
   useEffect(() => {
     const onShow = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - readAt.getTime() < 60_000) return
+      // An error that is still showing may be about a save, so it must not be cleared here.
+      if (document.visibilityState !== 'visible' || notice || Date.now() - readAt.getTime() < 60_000) return
       if (google.isConnected()) void run(() => tally.refresh())
       else setNotice(new NeedsReconnect('Connect to Google again.'))
     }
     document.addEventListener('visibilitychange', onShow)
     return () => document.removeEventListener('visibilitychange', onShow)
-  }, [google, readAt, run, tally])
+  }, [google, notice, readAt, run, tally])
 
   return (
     <Context value={{ tally, ledger, sheetId, busy: jobs > 0, readAt, notice, dismiss: () => setNotice(null),

@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { today } from '../domain/dates'
+import { monthsUsed } from '../domain/reports'
 import { ACCOUNTS, ENTRY_TYPES, FIRM, type Entry } from '../domain/types'
 import { Conflict } from '../store/tallyStore'
 import { EntryForm } from './EntryForm'
 import { useTally } from './TallyContext'
-import { dateText, Field, Rupees } from './parts'
+import { Alert, dateText, Field, monthText, Rupees, useOpen } from './parts'
 
 const PAGE = 100
 
@@ -12,8 +14,9 @@ export function Entries() {
   const { tally } = useTally()
   const { book } = tally.loaded
   const [filters, setFilters] = useSearchParams()
-  const { search } = useLocation()
   const [shown, setShown] = useState(PAGE)
+  // A filter that is on must be visible, or a payment can look missing.
+  const [filtered] = useState(() => [...filters.keys()].some((name) => name !== 'find'))
 
   const value = (name: string) => filters.get(name) ?? ''
   const set = (name: string, to: string) => {
@@ -58,12 +61,11 @@ export function Entries() {
         <Field label="Search">
           {(control) => <input {...control} type="search" value={value('find')} onChange={(e) => set('find', e.target.value)} />}
         </Field>
-        <details>
+        <details open={filtered}>
           <summary>Filter</summary>
           <div className="filters">
-            <Field label="Month">
-              {(control) => <input {...control} type="month" value={value('month')} onChange={(e) => set('month', e.target.value)} />}
-            </Field>
+            {choose('month', 'Month', 'All months',
+              monthsUsed(book, today().slice(0, 7)).map((m): [string, string] => [m, monthText(m)]))}
             {choose('account', 'Account', 'All accounts', ACCOUNTS)}
             {choose('project', 'Project', 'All projects', [[FIRM, 'The firm'],
               ...book.projects.map((p): [string, string] => [p.number, `${p.number} ${p.client}`])])}
@@ -81,10 +83,9 @@ export function Entries() {
           <tbody>
             {found.slice(0, shown).map((e) => (
               <tr key={e.id}>
-                <td className="soft">{dateText(e.date)}</td>
+                <td className="soft date">{dateText(e.date)}</td>
                 <td className="lead">
-                  {tally.access.canEdit
-                    ? <Link to={`/entries/${encodeURIComponent(e.id)}`} state={search}>{title(e)}</Link> : title(e)}
+                  <EntryLink entry={e} />
                   {e.note && <span className="soft note">{e.note}</span>}
                 </td>
                 <td className="soft">{parties(e, clients)}</td>
@@ -113,6 +114,13 @@ function parties(e: Entry, clients: Map<string, string>): string {
   }
 }
 
+/** Opens the entry, and comes back to this screen after saving. Plain text for someone who cannot edit. */
+export function EntryLink({ entry }: { entry: Entry }) {
+  const { pathname, search } = useLocation()
+  if (!useTally().tally.access.canEdit) return title(entry)
+  return <Link to={`/entries/${encodeURIComponent(entry.id)}`} state={pathname + search}>{title(entry)}</Link>
+}
+
 const title = (e: Entry) =>
   [e.category ?? e.type, e.type !== 'Expense' && e.category ? e.type : '', e.paidTo].filter(Boolean).join(', ')
 
@@ -121,6 +129,7 @@ export function EditEntry() {
   const { tally, run } = useTally()
   const { state } = useLocation()
   const navigate = useNavigate()
+  const open = useOpen()
   /** What the person is looking at. The store refuses to save if the sheet no longer says this. */
   const [before, setBefore] = useState(() => tally.loaded.book.entries.find((e) => e.id === id) ?? null)
   const [clash, setClash] = useState(false)
@@ -129,8 +138,9 @@ export function EditEntry() {
     return (
       <>
         <h1>Edit entry</h1>
-        <p>{clash ? 'Your change was not saved. Someone removed this entry from the sheet, or its row can no longer be read.'
-          : 'This entry is not in the sheet.'} <Link to="/entries">Back to entries</Link></p>
+        {clash ? <Alert><p>Your change was not saved. Someone removed this entry from the sheet, or its row can no longer be read.</p></Alert>
+          : <p>This entry is not in the sheet.</p>}
+        <p><Link to="/entries">Back to entries</Link></p>
       </>
     )
   }
@@ -140,17 +150,17 @@ export function EditEntry() {
     if (error instanceof Conflict) {
       setClash(true)
       setBefore(error.current)
-    } else if (!error) navigate(`/entries${typeof state === 'string' ? state : ''}`)
+    } else if (!error && open.current) navigate(typeof state === 'string' ? state : '/entries')
   }
 
   return (
     <>
       <h1>{before.deleted ? 'Deleted entry' : 'Edit entry'}</h1>
       {clash && (
-        <div role="alert" className="notice">
+        <Alert>
           <p>Your change was not saved, because {before.changedBy || 'someone'} changed this entry in the meantime.
             The newer version is shown below. Make your change again if it is still needed.</p>
-        </div>
+        </Alert>
       )}
       {!tally.access.canEdit ? <p>{title(before)}, <Rupees paise={before.amount} />. You can view this sheet but not change it.</p> : (
         <>

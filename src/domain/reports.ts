@@ -3,7 +3,7 @@ import type { Account, Book, Entry, Group } from './types'
 
 export type Line = { entry: Entry; in: number; out: number; balance: number }
 export type Tally = { rows: { category: string; group: Group; amount: number }[]
-  projects: number; company: number; personal: number; moneyIn: number }
+  projects: number; company: number; personal: number; moneyOut: number; moneyIn: number }
 
 // Oldest first; sort is stable, so sheet order holds within a day.
 const live = (book: Book) =>
@@ -41,6 +41,16 @@ export function accountStatement(book: Book, account: Account): Line[] {
   return running(moves.filter((m) => m.in || m.out), 1)
 }
 
+/** What the account held at the end of the day a real balance was typed, and how much more that is than the real one. */
+export function compareReal(book: Book, real: { account: Account; amount: number; date: string }): { balance: number; gap: number } {
+  const balance = accountStatement(book, real.account).findLast((l) => l.entry.date <= real.date)?.balance ?? 0
+  return { balance, gap: balance - real.amount }
+}
+
+/** Months to choose from, newest first: this month and every month with an entry. */
+export const monthsUsed = (book: Book, thisMonth: string): string[] =>
+  [...new Set([thisMonth, ...book.entries.map((e) => e.date.slice(0, 7))])].sort().reverse()
+
 export function projectPage(book: Book, project: string): { receipts: Entry[]; work: Line[]; materials: Line[] } {
   const own = live(book).filter((e) => e.project === project)
   const materialNames = new Set(book.categories.filter((c) => c.group === 'Materials').map((c) => c.name))
@@ -59,13 +69,14 @@ export function projectPage(book: Book, project: string): { receipts: Entry[]; w
 export function monthlyTally(book: Book, month: string): Tally {
   const groups = new Map(book.categories.map((c) => [c.name, c.group]))
   const amounts = new Map<string, number>()
-  const t = { projects: 0, company: 0, personal: 0, moneyIn: 0 }
+  const t = { projects: 0, company: 0, personal: 0, moneyOut: 0, moneyIn: 0 }
   for (const e of live(book)) {
     if (!e.date.startsWith(month)) continue
     if (e.type === 'Money in') t.moneyIn += e.amount
     if (e.type === 'Client refund') t.moneyIn -= e.amount
     const amount = spent(e)
     if (!amount) continue
+    t.moneyOut += amount
     const category = e.category ?? ''
     amounts.set(category, (amounts.get(category) ?? 0) + amount)
     if (e.project) t.projects += amount

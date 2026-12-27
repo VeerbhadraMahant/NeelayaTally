@@ -221,6 +221,8 @@ class SheetTally implements Tally {
       if (before?.name === category.name) {
         if (isSame) return
         if (!isNow(before)) throw new Error(CHANGED)
+        if (before.group !== category.group && this.loaded.book.entries.some((e) => e.category === before.name))
+          throw new Error('Entries use this category, so its group cannot be changed.')
         return this.change(TABS.categories, [{ row, cells }])
       }
       const taken = new Error(`Category ${category.name} is already used.`)
@@ -230,7 +232,7 @@ class SheetTally implements Tally {
       if (before.group === 'Client receipt')
         throw new Error('The calculations depend on this name, so it cannot be changed.')
       // Its row is already gone when only the last reply of an earlier try was lost.
-      if (this.rowWith(TABS.categories, before.name) && !isNow(before)) throw new Error(CHANGED)
+      if (this.rowWith(TABS.categories, before.name) ? !isNow(before) : !row) throw new Error(CHANGED)
       if (before.group !== category.group)
         throw new Error('Change the name and the group one at a time.')
 

@@ -6,6 +6,7 @@ import { ENTRY_TYPES, type Entry } from '../domain/types'
 import { Conflict } from '../store/tallyStore'
 import { EntryForm } from './EntryForm'
 import { useTally } from './TallyContext'
+import { Alert, Done, useOpen } from './parts'
 
 /** Link to a form that is already filled in. */
 export const addLink = (e: Pick<Entry, 'type' | 'amount' | 'project' | 'whoseMoney'>): string =>
@@ -26,6 +27,7 @@ export function AddEntry() {
   const [next, setNext] = useState<Partial<Entry>>({})
   const [saved, setSaved] = useState<Entry | null>(null)
   const [clash, setClash] = useState<Entry | null>(null)
+  const open = useOpen()
   const keepAs = `tally.form${search}`
 
   const save = async (e: Entry) => {
@@ -33,26 +35,33 @@ export function AddEntry() {
     setClash(null)
     const error = await run(() => tally.addEntry(e))
     if (error && !(error instanceof Conflict)) return
+    if (error) {
+      // An earlier try saved this ID with other values. What is typed now may be another payment, so keep it, as a new entry.
+      const kept = JSON.parse(sessionStorage.getItem(keepAs)!)
+      sessionStorage.setItem(keepAs, JSON.stringify({ ...kept, entry: { ...kept.entry, id: crypto.randomUUID() } }))
+      return setClash(e)
+    }
     sessionStorage.removeItem(keepAs)
-    if (error) return setClash(e)
     // Keep a past date for typing up old bills, but let today move on by itself.
     setNext({ account: e.account, ...(e.date === today() ? {} : { date: e.date }) })
     setSaved(e)
-    if (search) navigate('/add', { replace: true })
+    if (search && open.current) navigate('/add', { replace: true })
   }
 
   return (
     <>
       <h1>Add entry</h1>
-      {saved && <p role="status" className="done">Saved: {saved.type}, {formatRupees(saved.amount)}</p>}
+      <Done text={saved ? `Saved: ${saved.type}, ${formatRupees(saved.amount)}` : ''} />
       {clash && (
-        <div role="alert" className="notice">
-          <p>This entry was already saved by an earlier try, before you changed it. Make the change on the saved entry instead.</p>
+        <Alert>
+          <p>An earlier try had already saved this form, as it was before you changed it. To correct that payment, open
+            the saved entry. If this is another payment, save it as a new entry.</p>
           <Link to={`/entries/${clash.id}`}>Open the saved entry</Link>
-        </div>
+        </Alert>
       )}
       <EntryForm key={`${search} ${saved?.id} ${clash?.id}`} keepAs={keepAs}
-        initial={search ? fromLink(search) : next} onSave={save} />
+        initial={search ? fromLink(search) : next} onSave={save}
+        saveLabel={clash ? 'Save as a new entry' : undefined} />
     </>
   )
 }

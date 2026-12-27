@@ -9,6 +9,9 @@ import { App } from '../../src/ui/App'
 import { FakeSheets } from '../fakeSheets'
 import { fixture } from '../fixture'
 
+// As in Chrome, where it returns a promise.
+window.scrollTo = (() => Promise.resolve()) as unknown as typeof window.scrollTo
+
 afterEach(() => {
   cleanup()
   localStorage.clear()

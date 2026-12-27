@@ -1,5 +1,6 @@
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { formatRupees } from '../domain/money'
+import { FIRM, type Book, type Party } from '../domain/types'
 
 type Control = { id: string; 'aria-invalid': boolean; 'aria-describedby': string | undefined }
 
@@ -15,6 +16,47 @@ export function Field(props: { label: string; hint?: string; error?: string; chi
   )
 }
 
+/** A message that must not be missed: it scrolls into view, as the button that caused it may be far below. */
+export function Alert({ focus, children }: { focus?: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'center' })
+    if (focus) box.current?.focus({ preventScroll: true })
+  }, [focus])
+  return <div ref={box} role="alert" tabIndex={-1} className="notice">{children}</div>
+}
+
+/** Always on the page, so that a screen reader announces the text when it appears. */
+export function Done({ text }: { text: string }) {
+  const line = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (text) line.current?.scrollIntoView({ block: 'center' })
+  }, [text])
+  return <p ref={line} role="status" className="done">{text}</p>
+}
+
+/** Shows a long list a hundred at a time. */
+export function useFirst<T>(all: T[]): [T[], ReactNode] {
+  const [shown, setShown] = useState(100)
+  return [all.slice(0, shown), all.length > shown &&
+    <button onClick={() => setShown(shown + 100)}>Show more ({all.length - shown} left)</button>]
+}
+
+/** False once the person has moved to another screen. */
+export function useOpen() {
+  const open = useRef(false)
+  useEffect(() => {
+    open.current = true
+    return () => { open.current = false }
+  }, [])
+  return open
+}
+
+export function partyName(book: Book, party: Party): string {
+  if (party === FIRM) return 'The firm'
+  return `${party} ${book.projects.find((p) => p.number === party)?.client ?? ''}`.trim()
+}
+
 export function Rupees({ paise }: { paise: number }) {
   return <span className={paise < 0 ? 'num bad' : 'num'}>{formatRupees(paise)}</span>
 }
@@ -24,5 +66,8 @@ export function dateText(date: string): string {
   const [year, month, day] = date.split('-').map(Number)
   return new Date(year, month - 1, day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
+
+/** 2026-12 as Dec 2026 */
+export const monthText = (month: string): string => dateText(`${month}-01`).slice(2)
 
 export const timeText = (time: Date): string => time.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })

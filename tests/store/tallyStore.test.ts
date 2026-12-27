@@ -211,8 +211,15 @@ describe('categories', () => {
     api.writes = []
     await expect(tally.saveCategory(category('Design fee'), { ...category('Design fee'), name: 'Fee' })).rejects.toThrow('depend on this name')
     await expect(tally.saveCategory(category('Carpenter'), { ...category('Carpenter'), group: 'Personal' }))
-      .rejects.toThrow('This change would leave 1 rows out of the totals.')
+      .rejects.toThrow('its group cannot be changed')
     expect(api.writes).toEqual([])
+  })
+
+  it('does not bring back a category that was renamed in the sheet', async () => {
+    const before = category('Glass')
+    api.tabs.Categories.find((r) => r[0] === 'Glass')![0] = 'Mirrors'
+    await expect(tally.saveCategory(before, { ...before, name: 'Glass work' })).rejects.toThrow('changed in the sheet')
+    expect(api.tabs.Categories.some((r) => r[0] === 'Glass work')).toBe(false)
   })
 
   it('adds and archives', async () => {

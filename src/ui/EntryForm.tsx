@@ -4,7 +4,7 @@ import { formatRupees, parseRupees, rupeesToType } from '../domain/money'
 import { ACCOUNTS, ENTRY_TYPES, FIRM, type Account, type Entry, type EntryType } from '../domain/types'
 import { categoriesFor, FIELD_RULES, similarEntries, validateEntry, type Problem } from '../domain/validate'
 import { useTally } from './TallyContext'
-import { dateText, Field } from './parts'
+import { Alert, dateText, Field } from './parts'
 
 const HELP: Record<EntryType, string> = {
   'Money in': 'A client paid you, or the firm earned something.',
@@ -199,13 +199,13 @@ export function EntryForm({ initial, onSave, keepAs, saveLabel = 'Save entry' }:
         {(control) => <input {...control} value={draft.entry.note} onChange={(e) => set({ note: e.target.value })} />}
       </Field>
       {similar.length > 0 ? (
-        <div role="alert" className="notice">
+        <Alert focus>
           <p>This looks like an entry you already have:</p>
           <ul>{similar.map((s) => (
             <li key={s.id}>{[dateText(s.date), formatRupees(s.amount), s.type, s.category, s.paidTo].filter(Boolean).join(', ')}</li>
           ))}</ul>
           <button type="button" className="main" onClick={() => save(true)}>Save anyway</button>
-        </div>
+        </Alert>
       ) : <button className="main" disabled={saving}>{saving ? 'Saving' : saveLabel}</button>}
     </form>
   )

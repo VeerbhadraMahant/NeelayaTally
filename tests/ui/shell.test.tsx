@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { HEADINGS } from '../../src/store/codec'
 import { NeedsReconnect, Offline, SheetGone } from '../../src/store/sheetsApi'
+import { Screen } from '../../src/ui/App'
 import { fakeGoogle, openApp, show } from './openApp'
 
 const button = (name: string | RegExp) => screen.findByRole('button', { name })
@@ -42,6 +43,17 @@ describe('getting started', () => {
     await screen.findByRole('heading', { name: 'Entries' })
   })
 
+  it('offers Connect again when access runs out before a sheet is chosen', async () => {
+    const google = await fakeGoogle()
+    localStorage.clear()
+    const user = show(google, '/')
+    google.api.down = new NeedsReconnect('Connect to Google again.')
+    await user.click(await button('Create a new sheet'))
+    google.api.down = null
+    await user.click(await button('Connect to Google'))
+    await button('Create a new sheet')
+  })
+
   it('names a missing heading', async () => {
     const google = await fakeGoogle()
     google.api.tabs.Entries[0][3] = 'Amt'
@@ -61,6 +73,22 @@ describe('while it is open', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     expect(google.connects).toBe(1)
     expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('75')
+  })
+
+  it('opens every screen from the menu', async () => {
+    const { user } = await openApp('/entries')
+    for (const name of ['Accounts', 'Projects', 'Borrowing', 'Monthly', 'Settings', 'Add']) {
+      await user.click(within(screen.getByRole('navigation')).getByRole('link', { name }))
+      await screen.findByRole('heading', { level: 1, name: name === 'Add' ? 'Add entry' : name })
+    }
+  })
+
+  it('says so when a screen breaks', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const Broken = () => { throw new Error('broken') }
+    render(<Screen><Broken /></Screen>)
+    expect(screen.getByRole('alert').textContent).toContain('Your sheet is not affected')
+    vi.restoreAllMocks()
   })
 
   it('explains a sheet that is gone and offers another', async () => {

@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, NavLink, Route, Routes } from 'react-router'
+import { Component, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
 import { NeedsReconnect, Offline, type SheetGone } from '../store/sheetsApi'
 import { createTally, openTally, type Tally } from '../store/tallyStore'
+import { Accounts } from './Accounts'
 import { AddEntry } from './AddEntry'
+import { Borrowing } from './Borrowing'
 import { Connect } from './Connect'
 import { EditEntry, Entries } from './Entries'
+import { Monthly } from './Monthly'
 import { Problems } from './Problems'
+import { ProjectPage } from './ProjectPage'
+import { Projects } from './Projects'
+import { Settings } from './Settings'
 import { TallyProvider, useTally, type Google } from './TallyContext'
-import { timeText } from './parts'
+import { Alert, timeText } from './parts'
 
 const SHEET = 'tally.sheet'
 
@@ -42,6 +48,11 @@ export function App(google: Google) {
     setTally(null)
     setProblem(error)
   }, [])
+  /** Without access nothing else works, so the Connect button must come back. */
+  const lostAccess = (error: Error) => {
+    if (error instanceof NeedsReconnect) setConnected(false)
+    throw error
+  }
   const signOut = () => {
     google.disconnect()
     setConnected(false)
@@ -57,9 +68,9 @@ export function App(google: Google) {
           setProblem(null)
           setConnected(true)
         }}
-        create={async () => use(await createTally(api, 'Tally'))}
+        create={async () => use(await createTally(api, 'Tally').catch(lostAccess))}
         choose={async () => {
-          const id = await google.pickSheet()
+          const id = await google.pickSheet().catch(lostAccess)
           if (id) use(id)
         }}
         retry={() => setProblem(null)} />
@@ -73,11 +84,25 @@ export function App(google: Google) {
   )
 }
 
+/** One broken screen must not blank the whole app. */
+export class Screen extends Component<{ children: ReactNode }> {
+  state = { broken: false }
+  static getDerivedStateFromError = () => ({ broken: true })
+  render() {
+    return this.state.broken
+      ? <Alert><p>This screen could not be shown because of a fault in the app. Your sheet is not affected. Open another
+          screen, or reload the app.</p></Alert>
+      : this.props.children
+  }
+}
+
 const MORE = [['/borrowing', 'Borrowing'], ['/monthly', 'Monthly'], ['/settings', 'Settings']]
 
 function Shell() {
   const { tally } = useTally()
   const { canEdit } = tally.access
+  const { pathname } = useLocation()
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname]) // Chrome returns a promise, which React must not get
   const wide = window.matchMedia('(min-width: 900px)').matches
   return (
     <div className="shell">
@@ -92,18 +117,26 @@ function Shell() {
       </nav>
       <main>
         <Status />
+        <Screen key={pathname}>
         <Routes>
           <Route path="/add" element={canEdit ? <AddEntry /> : <Navigate to="/entries" replace />} />
           <Route path="/entries" element={<Entries />} />
           <Route path="/entries/:id" element={<EditEntry />} />
+          <Route path="/accounts" element={<Accounts />} />
+          <Route path="/projects" element={<Projects />} />
+          <Route path="/projects/:number" element={<ProjectPage />} />
+          <Route path="/borrowing" element={<Borrowing />} />
+          <Route path="/monthly" element={<Monthly />} />
+          <Route path="/settings" element={<Settings />} />
           <Route path="/problems" element={<Problems />} />
           <Route path="/more" element={
             <>
               <h1>More</h1>
               <ul className="links">{MORE.map(([to, name]) => <li key={to}><Link to={to}>{name}</Link></li>)}</ul>
             </>} />
-          <Route path="*" element={<Navigate to={!wide && canEdit ? '/add' : '/entries'} replace />} />
+          <Route path="*" element={<Navigate to={!canEdit ? '/entries' : wide ? '/accounts' : '/add'} replace />} />
         </Routes>
+        </Screen>
       </main>
     </div>
   )
@@ -120,16 +153,16 @@ function Status() {
         <button className="quiet" disabled={busy} onClick={() => run(() => tally.refresh())}>Refresh</button>
       </div>
       {notice && (
-        <div role="alert" className="notice">
+        <Alert>
           <p>{notice instanceof NeedsReconnect
-            ? 'Google needs you to connect again. What you typed is kept, but it is not saved yet.'
+            ? 'Google needs you to connect again. Anything you have not saved is still in the form.'
             : notice instanceof Offline
               ? 'No connection to Google. If you were saving, save again once you are online; it will not be added twice.'
               : notice.message}</p>
           {notice instanceof NeedsReconnect
             ? <button className="main" onClick={reconnect}>Reconnect</button>
             : <button onClick={dismiss}>Close</button>}
-        </div>
+        </Alert>
       )}
       {leftOut > 0 && (
         <p className="notice">

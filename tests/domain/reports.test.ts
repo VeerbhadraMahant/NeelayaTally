@@ -1,7 +1,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { computeLedger } from '../../src/domain/ledger'
-import { accountStatement, monthlyTally, projectPage, trend } from '../../src/domain/reports'
+import { accountStatement, compareReal, monthlyTally, monthsUsed, projectPage, trend } from '../../src/domain/reports'
 import { ACCOUNTS, type Book, type Entry } from '../../src/domain/types'
 import { fixture } from '../fixture'
 import { bookArb } from '../randomBook'
@@ -62,7 +62,7 @@ describe('projectPage', () => {
   })
 })
 
-const zero = { projects: 0, company: 0, personal: 0, moneyIn: 0 }
+const zero = { projects: 0, company: 0, personal: 0, moneyOut: 0, moneyIn: 0 }
 
 describe('monthlyTally and trend', () => {
   it('totals a month', () => {
@@ -72,7 +72,7 @@ describe('monthlyTally and trend', () => {
         { category: 'Plywood', group: 'Materials', amount: rs(250) },
         { category: 'Fuel', group: 'Company', amount: rs(40) },
       ],
-      projects: rs(1150), company: rs(40), personal: 0, moneyIn: rs(1800),
+      projects: rs(1150), company: rs(40), personal: 0, moneyOut: rs(1190), moneyIn: rs(1800),
     })
     expect(monthlyTally(fixture, '2026-11')).toEqual({ rows: [], ...zero })
   })
@@ -96,7 +96,7 @@ describe('monthlyTally and trend', () => {
       { ...spend, date: '2027-01-01', amount: rs(4000) },
     ]
     expect(monthlyTally({ ...fixture, entries }, '2026-12')).toEqual(
-      { rows: [{ category: 'Medical', group: 'Personal', amount: rs(315) }], ...zero, personal: rs(315) })
+      { rows: [{ category: 'Medical', group: 'Personal', amount: rs(315) }], ...zero, personal: rs(315), moneyOut: rs(315) })
   })
 
   it('treats an empty project as blank and skips deleted entries', () => {
@@ -109,6 +109,18 @@ describe('monthlyTally and trend', () => {
     const t = trend(fixture, '2026-12')
     expect(t).toHaveLength(12)
     expect(t[0]).toEqual({ month: '2026-01', ...zero })
-    expect(t[11]).toEqual({ month: '2026-12', projects: rs(1150), company: rs(40), personal: 0, moneyIn: rs(1800) })
+    expect(t[11]).toEqual({ month: '2026-12', projects: rs(1150), company: rs(40), personal: 0, moneyOut: rs(1190), moneyIn: rs(1800) })
   })
+})
+
+it('compares a real balance with the entries up to the day it was typed', () => {
+  const real = { account: 'Current' as const, amount: rs(800), date: '2026-12-27' }
+  expect(compareReal(fixture, real)).toEqual({ balance: rs(810), gap: rs(10) })
+  // The refund of 100 on the 15th had not happened yet.
+  expect(compareReal(fixture, { ...real, date: '2026-12-14' })).toEqual({ balance: rs(910), gap: rs(110) })
+  expect(compareReal(fixture, { ...real, date: '2026-11-30' })).toEqual({ balance: 0, gap: rs(-800) })
+})
+
+it('offers the months in use, newest first', () => {
+  expect(monthsUsed(fixture, '2027-02')).toEqual(['2027-02', '2026-12'])
 })
