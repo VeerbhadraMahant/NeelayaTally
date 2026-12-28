@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { computeLedger } from '../src/domain/ledger'
-import { compareReal, monthlyTally, trend } from '../src/domain/reports'
+import { accountStatement, compareReal, monthlyTally, projectPage, trend } from '../src/domain/reports'
 import { ACCOUNTS, DEFAULT_CATEGORIES, ENTRY_TYPES, FIRM } from '../src/domain/types'
 import { dateToSerial, decode, encodeCategory, encodeEntry, encodeProject, HEADINGS } from '../src/store/codec'
 import type { Cell } from '../src/store/sheetsApi'
@@ -22,6 +22,37 @@ function solve(name: string, tabs: { Entries: Row[]; Projects: Row[]; 'Real bala
   const ledger = computeLedger(book)
   const label = (party: string) =>
     party === FIRM ? FIRM : `${party} ${book.projects.find((p) => p.number === party)!.client}`.trim()
+  const sum = (ns: number[]) => ns.reduce((t, n) => t + n, 0)
+  const accountPage = (account: (typeof ACCOUNTS)[number]) => {
+    const lines = accountStatement(book, account)
+    const shown = lines.filter((l) => l.entry.date.startsWith(month))
+    const start = lines.findLast((l) => l.entry.date < month)?.balance ?? 0
+    const { rows } = monthlyTally({ ...book, entries: book.entries.filter((e) => e.account === account) }, month)
+    return {
+      ...all({ now: ledger.accounts[account], start, moneyIn: sum(shown.map((l) => l.in)), moneyOut: sum(shown.map((l) => l.out)),
+        end: shown.at(-1)?.balance ?? start, balances: sum(shown.map((l) => l.balance)) }), // the sum of balances is only right in the right order
+      lines: shown.length, spentOn: rows.length, categories: Object.fromEntries(rows.map((r) => [r.category, rupees(r.amount)])),
+    }
+  }
+  const pageOf = (number: string) => {
+    const { receipts, work, materials } = projectPage(book, number)
+    const t = ledger.projects[number]
+    const p = book.projects.find((p) => p.number === number)!
+    const got = (category: string) => sum(receipts.filter((e) => e.category === category).map((e) => e.amount))
+    const own = book.entries.filter((e) => !e.deleted && e.project === number)
+    const listed = new Set([...receipts, ...work.map((l) => l.entry), ...materials.map((l) => l.entry)])
+    return {
+      status: p.status, ...all({ designQuote: p.designQuote, executionQuote: p.executionQuote, projectQuote: p.projectQuote, design: got('Design fee'), execution: got('Execution fee'), project: got('Project payment'), received: t.received,
+        stillToCome: t.balanceDue, spent: t.spent, profit: t.profitSoFar, funds: t.fundsLeft,
+        taken: sum(own.filter((e) => e.type === 'Fee or margin taken').map((e) => e.amount)),
+        owes: sum(ledger.debts.filter((d) => d.owes === number).map((d) => d.amount)),
+        owed: sum(ledger.debts.filter((d) => d.to === number).map((d) => d.amount)),
+        workBalances: sum(work.map((l) => l.balance)), materialBalances: sum(materials.map((l) => l.balance)) }),
+      receipts: receipts.length, work: work.length, materials: materials.length,
+      moves: own.filter((e) => !listed.has(e)).length
+        + book.entries.filter((e) => !e.deleted && e.whoseMoney === number && e.project !== number).length,
+    }
+  }
   const left = new Set(problems.filter((p) => p.tab === 'Entries').map((p) => p.row))
   return { name, tabs, month, expected: {
     rowsOk: tabs.Entries.map((_, i) => !left.has(i + 2)),
@@ -31,6 +62,8 @@ function solve(name: string, tabs: { Entries: Row[]; Projects: Row[]; 'Real bala
     projects: Object.fromEntries(Object.entries(ledger.projects).map(([p, t]) => [p, all(t)])),
     trend: trend(book, month).map(({ month, ...t }) => ({ month, ...all(t) })),
     categories: Object.fromEntries(monthlyTally(book, month).rows.map((r) => [r.category, rupees(r.amount)])),
+    accountPages: Object.fromEntries(ACCOUNTS.map((a) => [a, accountPage(a)])),
+    projectPages: Object.fromEntries(book.projects.map((p) => [p.number, pageOf(p.number)])),
     gaps: Object.fromEntries(real.map((r) => [r.account, rupees(compareReal(book, r).gap)])),
   } }
 }

@@ -1,7 +1,8 @@
 # The sheet-only version
 
 A Google Sheet that does the app's calculations with formulas alone: no script, no app, nothing to host, no cost.
-The design is in `docs/superpowers/specs/2026-12-27-sheet-only-design.md`. The sheet itself is never committed here.
+The designs are in `docs/superpowers/specs`: `2026-12-27-sheet-only-design.md`, and `2026-12-28-sheet-pages-design.md` for
+the account and project pages. The sheet itself is never committed here.
 
 ## Make a new master
 
