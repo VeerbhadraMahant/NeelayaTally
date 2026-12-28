@@ -1,6 +1,6 @@
 # Project tabs and account pages: design
 
-Status: waiting for approval. Adds to the [sheet-only design](2026-12-27-sheet-only-design.md).
+Status: built. Approved with one addition: the account balances also show at the top of Projects overview. Adds to the [sheet-only design](2026-12-27-sheet-only-design.md).
 
 This repository is public. No client names, figures or files belong here.
 
@@ -29,25 +29,28 @@ Deleting such a tab loses nothing, because the payments are in Entries.
 
 - **Top:** number, client and status, then quoted, received and still to come, for each of design, execution and
   project, and in total. Amounts typed as "Received before" are a line of their own.
-- **Result:** labour, materials, other, total spent, profit so far, margin taken, funds left, and what the project owes or is owed.
+- **Result:** labour, materials, other costs with spent before, total spent, profit so far, margin taken, funds left, and what the project owes or is owed.
 - **Money received:** date, category, account, note, amount.
-- **Labour** and **Materials and other**, side by side: date, category, paid to, note, amount, running total.
+- **Labour and other costs** and **Materials**, side by side: date, category, paid to, note, whose money paid, amount,
+  running total. Spent before has no date, so it is in the result and not in these lists.
 - **Fees, margin and borrowing:** entries that move money without being a receipt or a cost.
 
 ### Current, Savings and Cash
 
 One tab each, all with the same layout.
 
-- **Top:** a month dropdown (blank means this month), opening balance, money in, money out, closing balance.
+- **Top:** a month dropdown (blank means this month), balance now, then the month's opening balance, money in, money out,
+  closing balance and what was spent on costs.
 - **Spending from this account in the month:** by category, with its group.
 - **List:** date, what it was, project, paid to, note, other account, money out, money in, running balance.
   Sorted by date, and by row in Entries within a day.
 - A transfer is one entry and shows on both accounts' pages.
-- "Withdraw and pay" shows only on the bank's page, because the cash never stays in the cash box.
+- "Withdraw and pay" shows on the bank's page as money out, and on the Cash page both in and out, as in the app.
 
 ### Projects overview
 
-One row per project: quoted, received and balance for design, execution and project fees, then margin taken and profit so far.
+The balance of Current, Savings and Cash and their total, then one row per project: quoted, received and still to come for
+design, execution and project fees, then margin taken, profit so far and funds left.
 
 ## Changes to what is there
 
@@ -78,6 +81,6 @@ Not included: totals per person, supplier quotes, copying the old workbook in.
 ## Risks
 
 - Each project tab adds formulas, so a file with very many tabs will slow down. Advice: keep tabs for active projects only.
-- Running balances may need a newer Sheets function that an upload breaks. If so, it is set through the Sheets API like the
-  other changes that an upload cannot carry.
+- Running totals stop at row 1,000 of a tab, so a month or a project with more payments than that would need a longer range.
+- A tab duplicated through the Sheets API has no edit warning, so typing over its formulas gives no notice.
 - A client who has already copied the master does not get the new tabs. They would copy the new one and paste their entries over.

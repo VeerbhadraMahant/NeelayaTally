@@ -24,7 +24,7 @@ GROUPS = {
     'Labour': ['Carpenter', 'Painter', 'Electrician', 'False ceiling', 'Tiling', 'Civil and demolition',
                'Other labour', 'Transport', 'Hamali'],
     'Materials': ['Plywood', 'Laminate', 'Hardware', 'Electrical material', 'Paint', 'Tiles', 'Glass', 'Other material'],
-    'Company': ['Fuel', 'Vehicle and Fastag', 'Office', 'Phone and internet', 'Software', 'Maintenance',
+    'Company': ['Salary', 'Fuel', 'Vehicle and Fastag', 'Office', 'Phone and internet', 'Software', 'Maintenance',
                 'Registration', 'Site food', 'Miscellaneous'],
     'Personal': ['Owner drawings', 'Food and party', 'Personal travel', 'Medical', 'Other personal'],
 }
@@ -74,9 +74,11 @@ def bad_amount(c):
 def build(case=None):
     wb = Workbook()
     tabs = {name: wb.create_sheet(name) for name in
-            ['Entries', 'Projects', 'Categories', 'Real balances', 'Summary', 'Project profit', 'Borrowing', 'Monthly',
-             'Help', 'Workings', 'Lists']}
+            ['Entries', 'Projects', 'Categories', 'Real balances', 'Summary', *ACCOUNTS, 'Projects overview', 'Project page',
+             'Project profit', 'Borrowing', 'Monthly', 'Help', 'Workings', 'Lists']}
     del wb['Sheet']
+    if case:  # a tab for every project, as the client would make by duplicating Project page
+        tabs.update({f'Project {n}': wb.create_sheet(f'Project {n}') for n in case['expected']['projectPages']})
 
     # ---- Lists: the type table and the fixed choices
     ws = tabs['Lists']
@@ -344,6 +346,21 @@ def build(case=None):
          f'SUMIF(IF({w("Month")}=Monthly!$B$5,{text("F")},""),{cat},{w("Spent change")}),2))))')
     ws['A22'] = f'=IFERROR(FILTER({{{cat},{grp},{w("Category month")}}},ISNUMBER({w("Category month")}),{w("Category month")}<>0),"Nothing was spent in this month.")'
 
+    # ---- steps for the pages. Kept last, so the columns above stay where a sheet already in use has them.
+    per_entry('Paid to', 'Entries!I:I')
+    per_entry('Note', 'Entries!J:J')
+    shown = lambda who: f'XLOOKUP({who},{w("Party")},{w("Party name")},"")'
+    per_entry('Project shown', f'IF({text("E")}="","",{shown(w("Client"))})')
+    per_entry('Whose shown', f'IF({w("Whose")}={w("Client")},"",{shown(w("Whose"))})')
+    per_entry('Receipt part', f'IF({text("B")}="Money in",{w("Client")}&"|"&{text("F")},"")')
+    per_entry('Taken from', f'IF({text("B")}="Fee or margin taken",{w("Client")},"")')
+    for acc in ACCOUNTS:
+        account_tab(tabs[acc], acc, w)
+    overview_tab(tabs['Projects overview'], w)
+    for name, ws in tabs.items():
+        if name.startswith('Project ') and name != 'Project profit':
+            project_tab(ws, w)
+
     help_tab(tabs['Help'])
     style(tabs, W)
     if case:
@@ -352,9 +369,135 @@ def build(case=None):
     return wb
 
 
+def oldest_first(columns, *tests):
+    """The entries that pass the tests, by date and then by row."""
+    n = len(columns)
+    return (f'ARRAY_CONSTRAIN(SORT(FILTER({{{",".join([*columns, "ROW(Workings!$A:$A)"])}}},{",".join(tests)}),1,TRUE,{n + 1},TRUE),{ROWS},{n})')
+
+
+def running(first, dates, plus, minus=None, start='0'):
+    """A running total beside a list. shortcut: stops at row 1000 of the tab, raise it if a list ever gets that long."""
+    cells = lambda c: f'{c}{first}:{c}1000'
+    up_to = lambda c: f'SUMIF(ROW({cells(dates)}),"<="&ROW({cells(dates)}),{cells(c)})'
+    return (f'=ARRAYFORMULA(IF(ISNUMBER({cells(dates)}),ROUND({start}+{up_to(plus)}' + (f'-{up_to(minus)}' if minus else '') + ',2),))')
+
+
+def account_tab(ws, acc, w):
+    ws['A1'], ws['A2'] = f'{acc} account' if acc != 'Cash' else 'Cash', '=Summary!A2'
+    ws['A4'], ws['C4'] = 'Month', 'Choose a month. Blank means this month.'
+    ws['A5'], ws['B5'] = 'Showing', '=IF(B4="",TODAY()-DAY(TODAY())+1,B4-DAY(B4)+1)'
+    change, month, kind = w(acc), w('Month'), w('Type')
+    # money withdrawn to pay someone passes through the cash box, so Cash shows it both in and out
+    through = f'({kind}="Withdraw and pay")' if acc == 'Cash' else None
+    passed = f'+SUMIFS({w("Amount")},{month},B5,{kind},"Withdraw and pay")' if through else ''
+    for c, h, f in (('A', 'Balance now', f'SUM({change})'), ('B', 'Balance at the start', f'SUMIFS({change},{w("Date")},"<"&B5)'),
+                    ('C', 'Money in', f'SUMIFS({change},{month},B5,{change},">0"){passed}'),
+                    ('D', 'Money out', f'-SUMIFS({change},{month},B5,{change},"<0"){passed}'),
+                    ('E', 'Balance at the end', 'B8+C8-D8'), ('F', 'Spent on costs', 'SUM(N12:N1000)')):
+        ws[f'{c}7'], ws[f'{c}8'] = h, f'=ROUND({f},2)'
+    for c, h in enumerate(['Date', 'Type', 'Category', 'Project', 'Paid to', 'Note', 'Other account', 'Money out', 'Money in', 'Balance'], 1):
+        ws.cell(11, c, h)
+    side = lambda sign, test: f'IF({change}{test}0,{sign}{change},' + (f'IF({through},{w("Amount")},""))' if through else '"")')
+    ws['A12'] = '=IFERROR(' + oldest_first(
+        [w('Date'), kind, w('Category'), w('Project shown'), w('Paid to'), w('Note'),
+         f'IF({w("From")}="{acc}",{w("To")},{w("From")})', side('-', '<'), side('', '>')],
+        f'{month}=B5', f'({change}<>0)' + (f'+{through}' if through else ''), f'{w("OK")}=1') + ',"Nothing in this month.")'
+    ws['J12'] = running(12, 'A', 'I', 'H', 'B8')
+    ws['L11'], ws['M11'], ws['N11'] = 'Spent on', 'Group', 'Amount'
+    cat = w('Category list')
+    spent = f'ROUND(SUMIF(IF(({month}=$B$5)*({w("From")}="{acc}"),{w("Category")},""),{cat},{w("Spent change")}),2)'
+    ws['L12'] = f'=IFERROR(FILTER({{{cat},{w("Category group")},{spent}}},ROW({cat})>1,{cat}<>"",{spent}<>0),"Nothing was spent.")'
+
+
+FEES = {'Design fee': 'D', 'Execution fee': 'E', 'Project payment': 'F'}  # and the column of its quote in Projects
+
+
+def quote(key, column):
+    return f'XLOOKUP({key},"#"&TRIM(Projects!$A:$A&""),Projects!${column}:${column},0)+0'
+
+
+def overview_tab(ws, w):
+    ws['A1'], ws['A2'] = 'Projects overview', '=Summary!A2'
+    for c, name in zip('ABCD', [*ACCOUNTS, 'All accounts']):
+        ws[f'{c}4'] = f'{name} balance' if name != 'All accounts' else name
+        ws[f'{c}5'] = f"={name}!A8" if name != 'All accounts' else '=SUM(A5:C5)'
+    heads = ['Project', 'Client', 'Status']
+    for c, name in zip('DGJ', ('Design fee', 'Execution fee', 'Project payment')):
+        ws[f'{c}7'] = name
+        heads += ['Quoted', 'Received', 'Still to come']
+    heads += ['Received before, less refunds', 'Total still to come', 'Fee or margin taken', 'Profit so far', 'Funds left']
+    for c, h in enumerate(heads, 1):
+        ws.cell(8, c, h)
+    each = lambda value: f'=ARRAYFORMULA(IF(A9:A1000="",,ROUND({value},2)))'
+    key = '"#"&TRIM(A9:A1000&"")'
+    profit = lambda c: f"'Project profit'!{c}6:{c}997"  # the same projects in the same order
+    ws['A9'] = "=IFERROR(FILTER('Project profit'!A6:C997,'Project profit'!A6:A997<>\"\"))"
+    for c, (name, column) in zip((4, 7, 10), FEES.items()):
+        q, r, left = letter(c), letter(c + 1), letter(c + 2)
+        ws[f'{q}9'] = each(quote(key, column))
+        ws[f'{r}9'] = each(f'SUMIF({w("Receipt part")},{key}&"|{name}",{w("Received change")})')
+        ws[f'{left}9'] = each(f'{q}9:{q}1000-{r}9:{r}1000')
+    ws['M9'] = each(f'{profit("E")}-E9:E1000-H9:H1000-K9:K1000')
+    ws['N9'], ws['P9'], ws['Q9'] = each(profit('F')), each(profit('K')), each(profit('M'))
+    ws['O9'] = each(f'SUMIF({w("Taken from")},{key},{w("Amount")})')
+
+
+def project_tab(ws, w):
+    """Every formula reads the project number in this tab's own B4, so a duplicate of the tab works for another project."""
+    key = '"#"&TRIM($B$4&"")'
+    party = lambda what: f'=IF($B$4="","",XLOOKUP({key},{w("Party")},{w(what)},""))'
+    known = lambda value: f'=ARRAYFORMULA(IF($B$6="","",ROUND({value},2)))'
+    total = lambda c: f"XLOOKUP({key},\"#\"&TRIM('Project profit'!$A$6:$A$1000&\"\"),'Project profit'!${c}$6:${c}$1000)"
+    ws['A1'] = '=IF($B$4="","Project page",IF(B6="","Project not found",TRIM("Project "&$B$4&" "&B5)))'
+    ws['A2'] = '=Summary!A2'
+    ws['A4'], ws['C4'] = 'Project', 'Choose a project. To give it a tab of its own, duplicate this tab, choose there and rename it.'
+    ws['A5'], ws['B5'], ws['A6'] = 'Client', party('Party client'), 'Status'
+    status = w('Party status')
+    ws['B6'] = f'=ARRAYFORMULA(IF($B$4="","",XLOOKUP({key},{w("Party")},IF({status}="","Active",{status}),"")))'  # blank if not found
+    for c, h in zip('ABCD', ['Fees', 'Quoted', 'Received', 'Still to come']):
+        ws[f'{c}8'] = h
+    for r, (name, column) in enumerate(FEES.items(), 9):
+        ws[f'A{r}'], ws[f'B{r}'] = name, known(quote(key, column))
+        ws[f'C{r}'] = known(f'SUMIF({w("Receipt part")},{key}&"|{name}",{w("Received change")})')
+        ws[f'D{r}'] = known(f'B{r}-C{r}')
+    ws['A12'], ws['C12'] = 'Before, less refunds', known('C13-SUM(C9:C11)')
+    ws['A13'], ws['B13'], ws['C13'], ws['D13'] = 'Total', known(total('D')), known(total('E')), known(total('F'))
+    ws['G8'], ws['L8'] = 'Result', 'Amount'
+    owed = lambda side: (f'SUM(IFERROR(FILTER(ABS(IF(ISNUMBER({w("Pair total")}),{w("Pair total")},0)),{w(side)}={key},{w("Counts")}=1),0))')
+    for r, (name, f) in enumerate([
+            ('Labour', total('G')), ('Materials', total('H')), ('Other costs and spent before', total('I')), ('Total spent', total('J')),
+            ('Profit so far', total('K')), ('Fee or margin taken', f'SUMIF({w("Taken from")},{key},{w("Amount")})'),
+            ('Funds left', total('M')), ('It owes others', owed('Owes')), ('Others owe it', owed('Owed'))], 9):
+        ws[f'G{r}'], ws[f'L{r}'] = name, known(f)
+    mine, whose = f'({w("Client")}={key})', f'({w("Whose")}={key})'
+    good = f'{w("OK")}=1'
+    cost = [w('Date'), w('Category'), w('Paid to'), w('Note'), w('Whose shown'), w('Spent change')]
+    funds = f'IF({mine},{w("Client change")},0)+IF({whose},{w("Whose money change")},0)'
+    received, spent, materials = w('Received change'), w('Spent change'), f'({w("Group")}="Materials")'
+    for c, title, heads, columns, tests in (
+            ('A', 'Money received', ['Date', 'For', 'Account', 'Note', 'Amount'],
+             [w('Date'), f'IF({w("Type")}="Client refund","Client refund",{w("Category")})', w('From'), w('Note'), received],
+             [mine, f'{received}<>0']),
+            ('G', 'Labour and other costs', ['Date', 'Category', 'Paid to', 'Note', "Paid with whose money", 'Amount', 'Total so far'],
+             cost, [mine, f'{spent}<>0', f'{materials}=FALSE']),
+            ('O', 'Materials', ['Date', 'Category', 'Paid to', 'Note', "Paid with whose money", 'Amount', 'Total so far'],
+             cost, [mine, f'{spent}<>0', materials]),
+            ('W', 'Fees, margin and borrowing', ['Date', 'Type', 'With', 'Note', 'Amount', 'Change in funds'],
+             [w('Date'), w('Type'), f'IF({mine},{w("Whose shown")},IF({w("Project shown")}="","Firm",{w("Project shown")}))', w('Note'), w('Amount'), funds],
+             [f'{mine}*({received}=0)*({spent}=0)+{whose}*(1-{mine})'])):
+        ws[f'{c}20'] = title
+        first = ws[f'{c}21'].column
+        for i, h in enumerate(heads):
+            ws.cell(21, first + i, h)
+        ws[f'{c}22'] = '=IFERROR(' + oldest_first(columns, *tests, good) + ',"Nothing yet.")'
+    ws['M22'], ws['U22'] = running(22, 'G', 'L'), running(22, 'O', 'T')
+
+
 def help_tab(ws):
     ws.append(['How to use this sheet'])
     for line in ['Type only in the first four tabs: Entries, Projects, Categories and Real balances. The other tabs fill themselves in.',
+                 'Current, Savings and Cash show the balance, a month of payments and what was spent from that account. Choose the month at the top.',
+                 'Project page shows one project. For a tab of its own: duplicate Project page, choose the project there, rename the tab. Deleting it loses nothing.',
                  'Enter each payment once, as one row in Entries. Leave no field out that the Check column asks for.',
                  'Check says OK or what to fix. A red row is left out of every total until it is fixed.',
                  "Leave Whose money blank when a client's own money pays for that client's work, or the firm's money pays for the firm.",
@@ -364,7 +507,7 @@ def help_tab(ws):
         ws.append([line])
     ws.append([])
     ws.append(['Starting out'])
-    for line in ['1. Projects: add each project with its quotes. For work already under way, fill in Received before and Spent before.',
+    for line in ['1. Projects: add each project with its quotes. Do not type one quote inside another, the sheet adds the three. For work already under way, fill in Received before and Spent before.',
                  '2. Categories: check the list. Keep the names Design fee, Execution fee and Project payment as they are.',
                  '3. Entries: add an Opening row for the money in each account today, one row for each owner of that money. Leave Project blank for the firm.',
                  '4. Entries: add an Opening loan row for each debt that already exists.',
@@ -509,21 +652,74 @@ def style(tabs, W):
     chart.legend.position = 'b'
     ws.add_chart(chart, 'H4')
 
+    title = Font(name='Arial', size=12, bold=True, color=INK)
+    for acc in ACCOUNTS:
+        ws = tabs[acc]
+        report(ws, 18, 21, 18, 24, 20, 26, 14, 16, 16, 17, 3, 22, 16, 16)
+        body(ws, range(4, 6), 2, {2: MONTH})
+        ws['B4'].fill, ws['C4'].font = PatternFill('solid', fgColor=TYPED), soft
+        pick(ws, 'B4', f'Workings!${W["Months"]}$2:${W["Months"]}$199', 'Choose a month from the list.')
+        body(ws, [8], 6, {c: MONEY for c in range(1, 7)})
+        for c in 'ABCDEF':
+            ws[f'{c}8'].font = title
+        body(ws, range(12, 1001), 14, {1: DAY, 8: MONEY, 9: MONEY, 10: MONEY, 14: MONEY})
+        for r in range(12, 1001):
+            ws[f'K{r}'].border = Border()
+        header(ws, 7, last=6), header(ws, 11, last=10), header(ws, 11, 12, 14)
+        ws.freeze_panes = 'A12'
+
+    ws = tabs['Projects overview']
+    report(ws, 18, 24, 18, *[16] * 14)
+    body(ws, [5], 4, {c: MONEY for c in range(1, 5)})
+    for c in 'ABCD':
+        ws[f'{c}5'].font = title
+    body(ws, range(9, 201), 17, {c: MONEY for c in range(4, 18)})
+    header(ws, 4, last=4), header(ws, 7, last=17), header(ws, 8, last=17)
+    ws.row_dimensions[8].height = 46
+    ws.freeze_panes = 'B9'
+
+    for name, ws in tabs.items():
+        if not name.startswith('Project ') or name == 'Project profit':
+            continue
+        cost = [13, 20, 18, 24, 18, 16, 16]
+        report(ws, 20, 17, 17, 24, 16, 3, *cost, 3, *cost, 3, 13, 20, 20, 24, 16, 16)
+        body(ws, range(4, 7), 2)
+        ws['B4'].fill, ws['C4'].font = PatternFill('solid', fgColor=TYPED), soft
+        pick(ws, 'B4', f'Workings!${W["Project list"]}$2:${W["Project list"]}$1000', 'Choose a project from the list.')
+        body(ws, range(9, 14), 4, {2: MONEY, 3: MONEY, 4: MONEY})
+        money, dates = {5, 12, 13, 20, 21, 27, 28}, {1, 7, 15, 23}
+        for r in (*range(9, 18), *range(22, 1001)):
+            for c in range(7, 13) if r < 22 else range(1, 29):
+                if c not in (6, 14, 22):
+                    cell = ws.cell(r, c)
+                    cell.font, cell.border = plain, Border(bottom=thin)
+                    if r < 22 and c == 12 or r > 21 and c in money:
+                        cell.number_format = MONEY
+                    elif r > 21 and c in dates:
+                        cell.number_format = DAY
+        for cell in ('A13', 'B13', 'C13', 'D13', 'G12', 'L12', 'G13', 'L13', 'G15', 'L15'):
+            ws[cell].font = Font(name='Arial', size=10, bold=True, color=INK)
+        for cell in ('A20', 'G20', 'O20', 'W20'):
+            ws[cell].font = title
+        header(ws, 8, last=4), header(ws, 8, 7, 12)
+        for a, b in ((1, 5), (7, 13), (15, 21), (23, 28)):
+            header(ws, 21, a, b)
+
     ws = tabs['Help']
     widths(ws, 24, 48, 52, 56)
     for row in ws.iter_rows():
         for c in row:
-            c.font, c.alignment = plain, Alignment(vertical='top', wrap_text=c.row > 17)
-    for r in (1, 10):
+            c.font, c.alignment = plain, Alignment(vertical='top', wrap_text=c.row > 19)
+    for r in (1, 12):
         ws.cell(r, 1).font = Font(name='Arial', size=14, bold=True, color=INK)
-    header(ws, 17)
+    header(ws, 19)
     for name in ('Workings', 'Lists'):
         header(tabs[name], 1)
         tabs[name].freeze_panes = 'A2'
         tabs[name].sheet_state = 'hidden'
     for name in ('Entries', 'Projects', 'Categories', 'Real balances'):
         tabs[name].sheet_properties.tabColor = 'F0B323'
-    for name in ('Summary', 'Project profit', 'Borrowing', 'Monthly'):
+    for name in ('Summary', *ACCOUNTS, 'Projects overview', 'Project page', 'Project profit', 'Borrowing', 'Monthly'):
         tabs[name].sheet_properties.tabColor = '3A43A0'
 
 
@@ -542,11 +738,14 @@ def fill(tabs, case):
                     value = datetime.datetime(1899, 12, 30) + datetime.timedelta(days=value)
                 cell.value = value
     if case.get('month'):
-        tabs['Monthly']['B4'] = datetime.datetime.strptime(case['month'] + '-01', '%Y-%m-%d')
+        for name in ('Monthly', *ACCOUNTS):
+            tabs[name]['B4'] = datetime.datetime.strptime(case['month'] + '-01', '%Y-%m-%d')
+    for number in case['expected']['projectPages']:
+        tabs[f'Project {number}']['B4'] = number
 
 
 def test_tab(ws, case, w):
-    ws.append(['Differences', '=SUM(D3:D5500)', '=COUNT(B3:B5500)&" checks"'])
+    ws.append(['Differences', '=SUM(D3:D9999)', '=COUNT(B3:B9999)&" checks"'])
     ws.append(['What', 'App', 'Sheet', 'Different', 'Row says'])
 
     def check(what, app, sheet, extra=None):
@@ -577,8 +776,25 @@ def test_tab(ws, case, w):
         check(f'Spent on {name}', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!C22:C1000)')
     for name, gap in at['gaps'].items():
         check(f'{name} gap', gap, f'INDEX(Summary!F:F,XMATCH("{name}",Summary!A:A))')
+    for acc, page in at['accountPages'].items():
+        for key, f in dict(now='A8', start='B8', moneyIn='C8', moneyOut='D8', end='E8', lines='COUNT({0}!A12:A1000)',
+                           balances='SUM({0}!J12:J1000)', spentOn='COUNT({0}!N12:N1000)').items():
+            check(f'{acc} page {key}', page[key], f.format(acc) if '(' in f else f'{acc}!{f}')
+        for name, value in page['categories'].items():
+            check(f'{acc} page {name}', value, f'XLOOKUP("{name}",{acc}!L12:L1000,{acc}!N12:N1000)')
+    for number, page in at['projectPages'].items():
+        tab = f"'Project {number}'!"
+        for key, f in dict(designQuote='B9', executionQuote='B10', projectQuote='B11', design='C9', execution='C10', project='C11', received='C13', stillToCome='D13', spent='L12', profit='L13', taken='L14', funds='L15',
+                           owes='L16', owed='L17', receipts='COUNT({0}A22:A1000)', work='COUNT({0}G22:G1000)',
+                           workBalances='SUM({0}M22:M1000)', materials='COUNT({0}O22:O1000)', materialBalances='SUM({0}U22:U1000)',
+                           moves='COUNT({0}W22:W1000)').items():
+            check(f'Project {number} page {key}', page[key], f.format(tab) if '(' in f else tab + f)
+        check(f'Project {number} page status and title', 1, f'IF(AND({tab}B6="{page["status"]}",ISNUMBER(SEARCH({tab}B5,{tab}A1))),1,0)')
+        for key, c in dict(designQuote='D', executionQuote='G', projectQuote='J', design='E', execution='H', project='K', stillToCome='N', taken='O', profit='P', funds='Q').items():
+            check(f'Project {number} overview {key}', page[key], f"XLOOKUP(\"{number}\",ARRAYFORMULA('Projects overview'!A9:A1000&\"\"),'Projects overview'!{c}9:{c}1000)")
+    check('Overview all accounts', sum(at['accounts'].values()), "'Projects overview'!D5")
     ws.column_dimensions['A'].width = 40
-    ws['G1'], ws['G2'] = 'Where they differ', '=IFERROR(FILTER(A3:E5500,D3:D5500=1),"Nowhere")'
+    ws['G1'], ws['G2'] = 'Where they differ', '=IFERROR(FILTER(A3:E9999,D3:D9999=1),"Nowhere")'
 
 
 def finish(ids, rows):
@@ -597,11 +813,13 @@ def finish(ids, rows):
             % ids['Entries'])
     requests.append({'updateCells': {'start': {'sheetId': ids['Summary'], 'rowIndex': 2, 'columnIndex': 0},
                                      'rows': [{'values': [{'userEnteredValue': {'formulaValue': link}}]}], 'fields': 'userEnteredValue'}})
+    note = 'Type each quote without the other two in it. The sheet adds the three.'
+    requests.append({'repeatCell': {'range': area('Projects', 0, 1, 3, 6), 'cell': {'note': note}, 'fields': 'note'}})
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 10), area('Projects', 0, 1), area('Projects', 1, None, 8, 9),
               area('Categories', 0, 1), area('Categories', 1, None, 3, 4), area('Real balances', 0, 1), area('Real balances', 1, None, 3, 4),
-              *(area(name) for name in ('Summary', 'Project profit', 'Borrowing', 'Help', 'Workings', 'Lists'))]
+              *(area(name) for name in ('Summary', 'Projects overview', 'Project profit', 'Borrowing', 'Help', 'Workings', 'Lists'))]
     protect = [{'range': r} for r in locked]
-    protect.append({'range': area('Monthly'), 'unprotectedRanges': [area('Monthly', 3, 4, 1, 2)]})
+    protect += [{'range': area(name), 'unprotectedRanges': [area(name, 3, 4, 1, 2)]} for name in ('Monthly', *ACCOUNTS, 'Project page')]
     requests += [{'addProtectedRange': {'protectedRange': {**p, 'warningOnly': True}}} for p in protect]
     return requests
 
