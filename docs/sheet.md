@@ -1,27 +1,37 @@
 # The sheet-only version
 
-A Google Sheet that does the app's calculations with formulas alone: no script, no app, nothing to host, no cost.
-The designs are in `docs/superpowers/specs`: `2026-12-27-sheet-only-design.md`, and `2026-12-28-sheet-pages-design.md` for
-the account and project pages. The sheet itself is never committed here.
+A Google Sheet that keeps the accounts with formulas alone: no script, no app, nothing to host, no cost.
+The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
+sheet designs. The sheet itself is never committed here.
 
 ## Make a new master
 
 1. `python sheet/build.py tally.xlsx` (needs `openpyxl`). Spreadsheet files are git-ignored.
 2. Upload it to Google Drive and open it as a Google Sheet. The formulas do not work in Excel.
-3. Send the changes that an upload cannot carry, through the Sheets API's `batchUpdate`. This prints them:
-   `python sheet/build.py finish 1000 Entries=<tab id> Projects=<tab id> ...` with every tab, `Workings` and `Lists` included.
-   A tab's id is the number after `gid=` in its address.
+3. Send the changes that an upload cannot carry, through the Sheets API's `batchUpdate`. `python sheet/build.py finish ids.json`
+   prints them. `ids.json` lists every tab with its id (the number after `gid=` in its address) and the rows it has now:
+   `{"Entries": [123, 1000], "Current": [456, 1000], ...}`, with `Workings` and `Lists` included.
 4. File > Settings > Locale > India shows every amount with lakh commas. The API refuses that locale, so it is done by hand.
+5. Real balance: type the opening balance and date of each account. Then add the clients, as the Help tab says.
 
-## Check it against the app
+## Check it
 
-`node sheet/cases.mjs cases.json` makes up entries and has the app's own code work out the answers.
-`python sheet/build.py test.xlsx cases.json 0` builds a test copy with those rows and a Test tab.
-Upload it: "Differences" at the top of the Test tab must be 0. Do this for case 0 (the example), 1 (600 rows) and 2 (5,000 rows)
-after any change to `sheet/build.py` or to the rules in `src/domain`.
+`python sheet/cases.py cases.json` makes up rows and works out the answers in Python, without the sheet's formulas.
+`python sheet/build.py test.xlsx cases.json 0` builds a test copy with those rows and a Test tab. Upload it: "Differences" at
+the top of the Test tab must be 0. After any change to `sheet/`, do this for all five cases: 0 (one example of each pattern),
+1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries) and 4 (10,505 rows). Case 4 needs a few seconds to
+calculate after the upload; read it again if it shows differences at first.
+
+## How it is put together
+
+- `Workings` gathers the rows of every client tab named in Project Information, joins them to Entries, and keeps only the good
+  ones. Every page reads that one list. Rows are never copied, so the tabs cannot disagree.
+- A long formula sits in the heading row of its column, so deleting or sorting rows cannot remove it.
+- A tab is found by the name written in Project Information. A project is known by its number, so a client can be renamed.
 
 ## What an upload changes
 
 - Ranges with an open end, such as `A2:A`, become errors. Use `A:A` or a fixed end.
-- `COUNTIF` with a whole column of conditions is cut down to one cell. `SUMIF` is not.
 - Blank rows past 1,000 are dropped, which is why step 3 adds them.
+- `LET`, `LAMBDA`, `REDUCE`, `SCAN`, `MAP`, `VSTACK` and `INDIRECT` work when written without Excel's `_xlfn.` prefix.
+- `IFERROR` inside `ARRAYFORMULA` works cell by cell. It does not replace a failed `FILTER` with a whole blank row; use `or_blank`.

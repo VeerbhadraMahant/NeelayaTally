@@ -1,6 +1,6 @@
 # Linked client tabs: design
 
-Status: waiting for approval. Replaces the layout in the [sheet-only](2026-12-27-sheet-only-design.md) and
+Status: built. The old records are not loaded yet. Replaces the layout in the [sheet-only](2026-12-27-sheet-only-design.md) and
 [sheet pages](2026-12-28-sheet-pages-design.md) designs.
 
 This repository is public. No client names, figures or files belong here.
