@@ -1,7 +1,7 @@
 # The sheet-only version
 
 A Google Sheet that keeps the accounts with formulas: no app, nothing to host, no cost.
-One small script makes a new client's tab when a box is ticked. Everything else works without it.
+One small script makes a new client's tab and saves a payment from the Home tab when a box is ticked. Everything else works without it.
 The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
 sheet designs. The sheet itself is never committed here.
 
@@ -12,8 +12,12 @@ sheet designs. The sheet itself is never committed here.
 3. Send the changes that an upload cannot carry, through the Sheets API's `batchUpdate`. `python sheet/build.py finish ids.json`
    prints them. `ids.json` lists every tab with its id (the number after `gid=` in its address) and the rows it has now:
    `{"Entries": [123, 1000], "Current": [456, 1000], ...}`, with `Workings` and `Lists` included.
-4. Extensions > Apps Script: replace what is there with `sheet/new_client.gs` and save. It asks for no permission. A copy of the
+4. Extensions > Apps Script: replace what is there with `sheet/buttons.gs` and save. It asks for no permission. A copy of the
    sheet keeps the script; a new upload does not.
+   The first tab, Home, is added the same way after the script is in: `python sheet/build.py home ids.json` prints its changes.
+   It needs only the ids from step 3, so it also works on a sheet already in use (once; it stops if Home is there). There,
+   first check that column U of Project Information is empty: Home takes it for the tab ids, under the heading `Tab id` in row 8. Then reload
+   the sheet, so that the script fills in the links to the client tabs. A sheet in use also needs the new script, and keeps its old Help text.
 5. File > Settings > Locale > India shows every amount with lakh commas. The API refuses that locale, so it is done by hand.
 6. Real balance: type the opening balance and date of each account. Then add the clients: type a name in
    Project Information B3 and tick the box beside it.

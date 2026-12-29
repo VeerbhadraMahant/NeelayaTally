@@ -18,12 +18,13 @@ about three in four project rows are typed again in an account.
 - A payment is typed once. Typing it in both places by mistake is pointed out.
 - An account shows what was really paid. A project shows what the client was charged. The difference is the margin.
 
-Not included: scripts (except the one for a new client, below), forms, a separate borrowing page, supplier quotes.
+Not included: scripts (except the one for the tick boxes, below), forms, a separate borrowing page, supplier quotes.
 
 ## Tabs
 
 | Tab | Typed or automatic |
 |---|---|
+| Home | First tab, for a phone. Balances, links, a form for one payment, a new client, and one line per client. |
 | Entries | Typed on the left. Rows from the client tabs appear on the right. |
 | One tab per client | Typed: labour and execution on the left, material beside it. Rows typed in Entries appear in a third list. |
 | Current, Savings, Cash | Automatic. The client's columns, by date, with a running balance. |
@@ -33,6 +34,14 @@ Not included: scripts (except the one for a new client, below), forms, a separat
 | Monthly | Automatic: spending by category for a chosen month. The client asked for this on the call. |
 
 Project Information replaces Projects, Projects overview, Project page, Project profit and Borrowing.
+
+## Home
+
+A sheet cannot have real buttons on a phone, so the buttons are link cells and tick boxes. A payment typed here is written to the
+next free row of Entries by the script, so it is still typed once and lives in one place. Missing date, direction, amount or account
+keeps the form as typed. A run stopped halfway leaves the row number beside the box and the date fixed in the form, and the next
+tick finds that row instead of writing it again. A double tap saves once. Each client's tab id is kept in a hidden column of Project Information (U) for the link. Without the script, the
+balances and links still work.
 
 ## A client tab
 

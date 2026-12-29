@@ -71,3 +71,27 @@ Start: make the client `Test Client D` with the box.
 | D7 | Client's tab, A18: 6-Dec-2026, Wrong amount, Carpenter, Debit `abc`, Cash | Red: type the amount as a plain number. No figure changes |
 | D8 | Clear A18:H18's typed cells. A18: `31-Feb-2026`, Wrong date, Carpenter, Debit 100, Cash | Red: enter a real date. No figure changes |
 | D9 | Try to type `5` over the automatic Balance in F16 | Google Sheets warns first. Cancel, and nothing changes |
+
+## H. The Home tab
+
+Start: a fresh copy with Home added and the script in, reloaded. The master has no money in it. "Current" and the rest are the
+balances at the top of Home. "Today" is the day of the test.
+
+| Step | Do | Expect |
+|---|---|---|
+| H1 | Open Home | Every balance 0.00. Status "Every row is OK." Date is today. Tap Entries, then the link that appears: Entries opens |
+| H2 | Name `Test Client H`, tick Make the tab | A tab with the next number opens. On Home: the answer names it, the name cell is empty, and the list shows Test Client H, underlined, Money left 0.00, Balance to come 0.00 |
+| H3 | Tick Save with the form empty | "Not saved. Choose Money in or Money out." Nothing in Entries |
+| H4 | Money in, 30000, Current, `Advance`, the client, Project payment. Tick Save | "Saved in Entries row 2." The form is empty, the date is today. Current 30,000.00, money left 30,000.00, firm's own 0.00. Client line: 30,000.00 and -30,000.00 |
+| H5 | Money out, 9000, Current, `=Ply + glue`, the client, Plywood, Charged to client 10000. Tick Save | Row 3. The description is the text `=Ply + glue`, not a formula. Current 21,000.00, money left 20,000.00, firm's own 1,000.00 |
+| H6 | Date 5-Dec-2026, Money out, 150, Cash, `Tea`, no client, Category `Chai pani`. Tick Save | Row 4 dated 05-Dec-2026, no "needs a look". Cash -150.00, all accounts 20,850.00, firm's own 850.00 |
+| H7 | Money out, 4500, Current, `To savings`, To account Savings. Tick Save | Row 5. Current 16,500.00, Savings 4,500.00, all accounts 20,850.00 |
+| H8 | Money in, 100, Cash, To account Savings. Tick Save. Then clear To account, type `abc` as the amount, tick | "Not saved. To account is only for Money out." and then "Not saved. Type the amount as a number above zero." The form keeps what was typed. No new row |
+| H9 | Money out, 200, Cash, To account Cash. Tick Save | "Entries row 6 needs a look: Choose two different accounts." Home's status turns red. Balances as in H7 |
+| H10 | Name `test client h`, tick Make the tab | It says the client already has a tab. No new tab |
+| H11 | Type the payment of H4 again. In the answer cell type `Saving in Entries row 2.`, then tick Save | As after a run that was stopped: "Saved in Entries row 2.", the form empties, no new row |
+| H12 | Project Information: type `Test Client PI` in B3, tick C3 | Its tab opens, and Home lists it with a link |
+| H13 | Money out, 10, Cash. Tap Save twice quickly | Exactly one new row. The answer is "Saved in Entries row N." |
+| H14 | Money out, 11, Cash. Tap Save, and again 3 seconds later | Exactly one new row. The answer stays "Saved in Entries row N." |
+| H15 | Name `Test Client Two` on Home, tap Make the tab twice quickly | Exactly one new tab |
+| H16 | Reload, then tap Save with the form empty | Before the tap the answer is "Tick the box to save." again. Then "Not saved. Choose Money in or Money out." |
