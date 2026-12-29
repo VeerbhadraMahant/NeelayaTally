@@ -7,10 +7,10 @@ import datetime
 import json
 import random
 import sys
-from build import ACCOUNTS, FEE, GROUPS, PAID, RECEIPTS
+from build import ACCOUNTS, FEE, GROUPS, PAID, RECEIPTS, UNSORTED
 
 GROUP = {name: g for g, names in GROUPS.items() for name in names}
-COSTS = ('Labour', 'Materials', 'Company', 'Personal')
+COSTS = ('Labour', 'Materials', 'Company', 'Personal', UNSORTED)
 serial = lambda text: (datetime.date.fromisoformat(text) - datetime.date(1899, 12, 30)).days
 paise = lambda rupees: round((rupees or 0) * 100)
 rupees = lambda p: p / 100
@@ -37,9 +37,9 @@ def read(row, in_tab, client, known, real):
         return None
     if in_tab:
         choice = row.get('Paid from') or ''
-        if choice not in PAID:
+        if choice and choice not in PAID:
             return None
-        account, into = PAID[choice]
+        account, into = PAID.get(choice, (None, None))
         start = max(r.get('Opening date') or 0 for r in real.values())
         if choice == 'Before start' and start and day >= start:
             return None
@@ -55,21 +55,20 @@ def read(row, in_tab, client, known, real):
         return None
     if not blank(other) and (bad_money(other, 0) or not client or not blank(credit) or into or choice == 'No payment'):
         return None
-    group = GROUP.get(category)
-    if category and not group:
+    group, remark = GROUP.get(category), False
+    if client and group == 'Fee' and account and not into or in_tab and group == 'Client receipt' and choice == 'No payment':
         return None
-    if not client and into:
-        if category:
-            return None
-    elif not (choice == 'Before start' and not category):
-        if client:
-            stays = not into and account  # leaves the firm's accounts, or comes in from outside
-            if group in (None, 'Personal', 'Firm income') or into and group != 'Fee' or group == 'Fee' and stays:
-                return None
-            if group == 'Client receipt' and choice == 'No payment':
-                return None
-        elif group not in ('Firm income', 'Company', 'Personal') or group == 'Firm income' and blank(credit):
-            return None
+    came = not blank(credit) and choice != 'No payment'
+    if into:
+        remark = bool(category) and not (client and category == FEE)
+        category = FEE if client else ''
+    elif group in (None, UNSORTED) or group in (('Firm income',) if client else ('Client receipt', 'Fee')):
+        remark = category not in ('', UNSORTED) or bool(came and client)
+        category = UNSORTED if not came else 'Project payment' if client else 'Other income'
+    elif not client:
+        remark = group in ('Labour', 'Materials')
+    remark = remark or in_tab and not choice
+    group = GROUP.get(category)
     credit, debit = paise(credit), paise(debit)
     charged, moved = debit, credit + debit
     if not blank(other):
@@ -78,7 +77,7 @@ def read(row, in_tab, client, known, real):
                 credit=credit if client else 0, debit=charged if client else 0,
                 out=account if debit else None, into=into if debit else account, moved=moved if account else 0,
                 margin=charged - moved if not blank(other) else 0, in_tab=in_tab, is_credit=credit > 0,
-                state=2 if choice == 'Before start' and not category and credit else 1)
+                state=2 if remark else 1, unpaid=in_tab and not choice)
 
 
 def solve(name, entries, tabs, projects, real, month):
@@ -115,9 +114,11 @@ def solve(name, entries, tabs, projects, real, month):
     states = []
     for m in entry_moves:
         twice = m and m['client'] and any((m['client'], m['day'], m['is_credit'], a) in same for a in (m['credit'] + m['debit'], m['moved']))
-        states.append(0 if not m else 2 if twice else 1)
+        states.append(0 if not m else 2 if twice else m['state'])
     ledger = [m for m in entry_moves if m] + tab_moves
     in_order = sorted(ledger, key=lambda m: m['day'])
+    # nothing that reaches or leaves the accounts may be missing from Monthly
+    assert all(m['group'] in ('Client receipt', 'Firm income', *COSTS) for m in ledger if m['moved'] and not (m['out'] and m['into']))
     total = lambda rows, f: sum(f(m) for m in rows)
     signed = lambda m: m['moved'] * (-1 if m['out'] else 1)
 
@@ -157,10 +158,11 @@ def solve(name, entries, tabs, projects, real, month):
         linked = [m for m in in_order if m['client'] == no and not m['in_tab']]
         instalments = [m['credit'] for m in in_order if m['client'] == no and m['group'] == 'Client receipt' and m['credit']]
         reds = sum(row == 0 for rows in tab_rows[tab] for row in rows)
+        unpaid = sum(bool(m and m['unpaid']) for m in work + material)
         tab_pages[tab] = {**{k: pages[no][k] for k in ('quoted', 'received', 'toCome', 'left', 'margin', 'fee')},
                           'instalments': rupees(sum(instalments[-8:])), 'work': running_sum(work), 'material': running_sum(material),
                           'linked': len(linked), 'linkedBalances': running_sum(linked), 'linkedPaid': sum(m['margin'] != 0 for m in linked),
-                          'says': f'{reds} red rows' if reds else 'Every row is OK.'}
+                          'says': f'Red rows left out until they are fixed: {reds}.' if reds else f'The accounts are not complete. Rows with no Paid from: {unpaid}.' if unpaid else 'Every row is OK.'}
 
     def spent(rows):
         return rupees(-total([m for m in rows if m['group'] in COSTS], signed))
@@ -170,9 +172,9 @@ def solve(name, entries, tabs, projects, real, month):
     trend = []
     for one in months:
         rows = [m for m in ledger if when(m) == one]
-        kind = lambda k: spent([m for m in rows if (('Projects' if m['client'] else m['group']) == k)])
+        kind = lambda k: spent([m for m in rows if ('Projects' if m['client'] else m['group'] if m['group'] in ('Personal', UNSORTED) else 'Company') == k])
         trend.append(dict(month=one, moneyIn=rupees(total([m for m in rows if m['group'] in ('Client receipt', 'Firm income')], signed)),
-                          moneyOut=spent(rows), Projects=kind('Projects'), Company=kind('Company'), Personal=kind('Personal')))
+                          moneyOut=spent(rows), Projects=kind('Projects'), Company=kind('Company'), Personal=kind('Personal'), **{UNSORTED: kind(UNSORTED)}))
     chosen = [m for m in ledger if when(m) == month]
     categories = {c: spent([m for m in chosen if m['category'] == c]) for c in GROUP if GROUP[c] in COSTS}
     moved_in_tabs = [m for m in tab_moves if m['out'] or m['into']]
@@ -219,7 +221,7 @@ def patterns():
         ]],
         'S2 Sample': [[], [
             in_tab('2026-12-07', 'Tiles, half', 'Tiles', None, 3000, 'Current'),
-            in_tab('2026-12-08', 'No account', 'Laminate', None, 100, None),
+            in_tab('2026-12-08', 'No account', None, None, 100, None),  # counts for the client only
         ]]}
     entries = [
         in_entries('2026-12-09', 'Margin on glass', None, None, None, 5000, 'Current', 'Savings'),
@@ -228,16 +230,20 @@ def patterns():
         in_entries('2026-12-11', 'Advance', 'S2 Sample Two', 'Project payment', 1000, None, 'Cash'),
         in_entries('2026-12-12', 'Design', 'S3 Sample Three', 'Design fee', 500, None, 'Cash'),
         in_entries('2026-11-30', 'Before the opening day', None, 'Office', None, 50, 'Cash'),
+        in_entries('2026-12-13', 'Their own word', 'S2 Sample Two', 'Part payment', 2000, None, 'Cash'),  # money in is never spending
+        in_entries('2026-12-13', 'A fee without a client', None, FEE, None, 400, 'Current'),
     ]
     case = solve('Patterns', entries, tabs, projects, real, '2026-12')
     at = case['expected']
-    # 10,000 + 52,000 + 38,000 - 10,000 - 19,000 - 3 x 3,000 - 5,000 - 8,000
-    assert {a: page['now'] for a, page in at['accounts'].items()} == {'Current': 49000, 'Savings': 20000, 'Cash': 1500}
-    # 15,000 - 9,000 + 90,000 - 10,000 - 2,000 - 650 + 650 - 24,000 - 3,000; and 1,000 - 3,000 - 3,000
-    assert [page['left'] for page in at['projects'].values()] == [57000, -5000, 500]
+    # 10,000 + 52,000 + 38,000 - 10,000 - 19,000 - 3 x 3,000 - 5,000 - 8,000 - 400; and 1,000 + 500 + 2,000
+    assert {a: page['now'] for a, page in at['accounts'].items()} == {'Current': 48600, 'Savings': 20000, 'Cash': 3500}
+    # 15,000 - 9,000 + 90,000 - 10,000 - 2,000 - 650 + 650 - 24,000 - 3,000; and 1,000 + 2,000 - 3,000 - 3,000 - 100
+    assert [page['left'] for page in at['projects'].values()] == [57000, -3100, 500]
     assert at['projects']['S1']['margin'] == 5000 and at['projects']['S1']['fee'] == 10000 and at['projects']['S1']['received'] == 105000
-    assert at['entries'] == [1, 1, 2, 1, 1, 0] and at['tabRows']['S2 Sample'] == [[], [1, 0]] and at['projectRows'] == [1, 1, 0]
-    assert at['top']["Firm's own money"] == 70500 - 52500
+    assert at['entries'] == [1, 1, 2, 1, 1, 0, 2, 2] and at['tabRows']['S2 Sample'] == [[], [1, 2]] and at['projectRows'] == [1, 1, 0]
+    assert at['top']["Firm's own money"] == 72100 - 54400
+    # 52,000 + 38,000 + 1,000 + 500 + 2,000; 19,000 + 3 x 3,000 + 8,000 + 400
+    assert (at['trend'][-1]['moneyIn'], at['trend'][-1]['moneyOut'], at['trend'][-1][UNSORTED]) == (93500, 36400, 400)
     return case
 
 
@@ -282,7 +288,7 @@ def made_up(seed, entries, clients, per_list):
                 row['Actually paid'] = round(row['Debit'] * rnd.uniform(0.6, 1.1), 2)
         return {k: v for k, v in spoil(row, [
             ('Date', None), ('Date', 'soon'), ('Date', serial('2026-05-20')), ('Credit', 5), ('Debit', 5), ('Debit', 'ten'), ('Debit', 10.005),
-            ('Debit', -5), ('Category', None), ('Category', 'Gold'), ('Category', FEE), ('Category', 'Medical'), ('Category', 'Design fee'),
+            ('Debit', -5), ('Category', None), ('Category', None), ('Category', 'Gold'), ('Category', FEE), ('Category', 'Medical'), ('Category', 'Design fee'), ('Category', 'Other income'), ('Category', UNSORTED),
             ('Paid from', None), ('Paid from', 'Bank'), ('Paid from', 'No payment'), ('Paid from', 'Before start'), ('Paid from', 'Current to Savings'),
             ('Actually paid', 3), ('Actually paid', -3), ('Actually paid', 'x')]).items() if v is not None}
 
@@ -306,7 +312,7 @@ def made_up(seed, entries, clients, per_list):
                 row['Charged to client'] = round(row['Money out'] * rnd.uniform(0.9, 1.5), 2)
         return spoil(row, [
             ('Date', None), ('Date', 46000.5), ('Date', serial('2026-05-20')), ('Client', None), ('Client', 'Z9 Nobody'), ('Client', 'X1'), ('Client', 'R1'),
-            ('Category', None), ('Category', 'Gold'), ('Category', 'Other income'), ('Category', FEE), ('Money in', 5), ('Money out', 'ten'),
+            ('Category', None), ('Category', 'Gold'), ('Category', 'Other income'), ('Category', FEE), ('Category', 'Design fee'), ('Category', UNSORTED), ('Money in', 5), ('Money out', 'ten'),
             ('Money out', 0), ('Account', None), ('Account', 'Bank'), ('To account', 'Savings'), ('To account', 'Bank'), ('Charged to client', 7), ('Charged to client', -7)])
     tabs = {f'R{i} Sample': [[tab_row() for _ in range(per_list)] for _ in range(2)] for i in range(1, clients + 1)}
     rows = [entry_row() for _ in range(entries)]

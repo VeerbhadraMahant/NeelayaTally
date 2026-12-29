@@ -1,6 +1,7 @@
 # The sheet-only version
 
-A Google Sheet that keeps the accounts with formulas alone: no script, no app, nothing to host, no cost.
+A Google Sheet that keeps the accounts with formulas: no app, nothing to host, no cost.
+One small script makes a new client's tab when a box is ticked. Everything else works without it.
 The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
 sheet designs. The sheet itself is never committed here.
 
@@ -11,8 +12,11 @@ sheet designs. The sheet itself is never committed here.
 3. Send the changes that an upload cannot carry, through the Sheets API's `batchUpdate`. `python sheet/build.py finish ids.json`
    prints them. `ids.json` lists every tab with its id (the number after `gid=` in its address) and the rows it has now:
    `{"Entries": [123, 1000], "Current": [456, 1000], ...}`, with `Workings` and `Lists` included.
-4. File > Settings > Locale > India shows every amount with lakh commas. The API refuses that locale, so it is done by hand.
-5. Real balance: type the opening balance and date of each account. Then add the clients, as the Help tab says.
+4. Extensions > Apps Script: replace what is there with `sheet/new_client.gs` and save. It asks for no permission. A copy of the
+   sheet keeps the script; a new upload does not.
+5. File > Settings > Locale > India shows every amount with lakh commas. The API refuses that locale, so it is done by hand.
+6. Real balance: type the opening balance and date of each account. Then add the clients: type a name in
+   Project Information B3 and tick the box beside it.
 
 ## Check it
 
@@ -21,6 +25,8 @@ sheet designs. The sheet itself is never committed here.
 the top of the Test tab must be 0. After any change to `sheet/`, do this for all five cases: 0 (one example of each pattern),
 1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries) and 4 (10,505 rows). Case 4 needs a few seconds to
 calculate after the upload; read it again if it shows differences at first.
+
+[The hand-typed test cases](sheet-test-cases.md) cover what those copies cannot: the tick box, and typing the way the client does.
 
 ## How it is put together
 

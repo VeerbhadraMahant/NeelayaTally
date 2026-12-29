@@ -18,7 +18,7 @@ about three in four project rows are typed again in an account.
 - A payment is typed once. Typing it in both places by mistake is pointed out.
 - An account shows what was really paid. A project shows what the client was charged. The difference is the margin.
 
-Not included: scripts (unless the test below fails), forms, a separate borrowing page, supplier quotes.
+Not included: scripts (except the one for a new client, below), forms, a separate borrowing page, supplier quotes.
 
 ## Tabs
 
@@ -49,8 +49,9 @@ Then money left for this client, and margin so far. Both include rows typed in E
 - A payment shared by two clients is one row in each tab, with each client's share.
 - A list's running balance covers that list only. The figure at the top covers everything.
 
-**New client:** add a row in Project Information, duplicate a client tab, clear its rows, choose the project, and give
-the tab the name written in that row.
+**New client:** type the name at the top of Project Information and tick the box beside it. A small script gives the client
+the next number, copies the Client template tab and links it. The money never depends on the script: without it, duplicate
+the template, choose the project, and write the tab's name in Project Information.
 
 ## Entries
 
@@ -61,7 +62,11 @@ Columns: Date, Description, Client, Category, Money in, Money out, Account, To a
 - If a client is chosen, the row appears in that client's tab.
 - A row that matches one in the client's tab on date, amount and direction is marked "Typed twice?". It still counts,
   because two equal payments can be real.
-- A row with something missing turns red, says what is wrong, and stays out of every total.
+- A row turns red, says what is wrong and stays out of every total only when the sheet cannot know the money: no real date or
+  amount, no account in Entries, an unknown client or account, or a date before the opening balance.
+- Their own way of writing never keeps a row out. A blank category, or a word that is not in Categories, counts as Not
+  sorted when money goes out. Money in counts as a project payment, or as other income when no client is chosen. In a client's tab, a row without Paid from
+  counts for the client only, and the pages say that the accounts are not complete.
 
 ## How the money adds up
 
