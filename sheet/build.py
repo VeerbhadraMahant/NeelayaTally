@@ -70,6 +70,7 @@ BUTTONS = [
     ('showAddPayment', 'Add payment', 2, 11, 240, 56, 'main'), ('showNewClient', 'New client', 4, 11, 240, 56, 'main'),
     ('showOpenClient', 'Open client', 6, 11, 240, 56, 'main'),
     ('goEntries', 'Entries', 2, 12, 240, 56, 'next'), ('goMonthly', 'Monthly', 4, 12, 240, 56, 'next'),
+    ('showSitePayments', 'Add site payments', 6, 12, 240, 56, 'next'),
     ('goCurrent', 'Current account', 2, 13, 240, 34, 'small'), ('goSavings', 'Savings account', 4, 13, 240, 34, 'small'),
     ('goCash', 'Cash account', 6, 13, 240, 34, 'small'),
     ('goProjects', INFO, 2, 14, 240, 34, 'small'), ('goRealBalance', 'Real balance', 4, 14, 240, 34, 'small'),
@@ -938,6 +939,17 @@ def help_tab(ws):
                  'A limit that is not a plain number, or one on a payment or fee category, is ignored. Check says so in orange.']:
         ws.append([line])
     ws.append([])
+    ws.append(['Payments from site'])
+    for line in ['Payments made on site can be typed on a phone, in a Google Form. They count only after someone at a computer adds them.',
+                 'Press Add site payments. It shows the first answer not yet added, filled in as in Add payment. Correct it and press Save, or press Skip.',
+                 'The Site tab keeps every answer and says in Status what became of it. To be asked again about one, clear its Status.',
+                 'A photo of the bill opens from the box, and its link stays as a note on the description in Entries.',
+                 'To make the form, once: open this sheet on a computer and choose Tools, then Create a new form. Rename the new tab of answers to Site.',
+                 'Questions, with exactly these words: Date (a date); Money out or in (choices Money out and Money in); Amount; Account (choices Current, Savings, Cash); Description; Client; Category; Paid to.',
+                 'For photos add a File upload question, Photo of the bill, one file. Everyone filling in the form must then sign in to Google.',
+                 'Publish the form, then send its link only to your own people: without the photo question, anyone with the link can send an answer.']:
+        ws.append([line])
+    ws.append([])
     ws.append(['Paid from', 'Use it when', 'Made-up example'])
     for row in [('Current, Savings, Cash', 'Money left that account. For a credit, money arrived there.', '12,000 debit, Carpenter, Cash'),
                 ('Current to Savings, Cash to Savings', "The firm takes its fee out of the client's money", f'11,000 debit, {FEE}, Current to Savings'),
@@ -1184,7 +1196,7 @@ def style(tabs, W, clients):
         table = row[1].value is not None
         for c in row:
             c.font, c.alignment = plain, Alignment(vertical='top', wrap_text=table)
-        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan', 'Payments due', 'Client statement', 'Monthly limits'):
+        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan', 'Payments due', 'Client statement', 'Monthly limits', 'Payments from site'):
             row[0].font = Font(name='Merriweather', size=14, color=INK)
         if first in ('Paid from', 'In Entries', 'Job plan line'):
             header(ws, row[0].row, last=3)

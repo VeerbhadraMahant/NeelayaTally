@@ -1,5 +1,5 @@
 /**
- * The buttons on Home and the Tally menu: add a payment, a new client, open a client, open a tab.
+ * The buttons on Home and the Tally menu: add a payment, add the site's payments, a new client, open a client, open a tab.
  * Goes in the sheet's script together with images.gs. Google asks each person once to allow it, and it runs only for people
  * signed in, on a computer. The rest of the sheet is formulas and works without this script.
  * shortcut: Google stops a run after 30 seconds if the sheet is still calculating (seen on a fresh copy). The box says to
@@ -8,6 +8,8 @@
  * @OnlyCurrentDoc
  */
 const INFO = 'Project Information', TEMPLATE = 'Client template', HOME = 'Home', ENTRIES = 'Entries', HEAD = 8;
+const SITE = 'Site';
+const NO_SITE = 'There is no Site tab yet. Help says how to make the form.';
 const TYPED = [0, 1, 2, 3, 4, 7, 10, 21, 24]; // the columns people fill in: number, name, status, tab, three quotes, notes, phone
 const ACCOUNTS = ['Current', 'Savings', 'Cash'];
 const PARTS = ['Labour and execution', 'Material', 'Both']; // as in build.py
@@ -121,19 +123,36 @@ function outOnly() {
   off('part', !$('client').value || !!$('into').value);
   off('material', $('part').value !== 'Both');
 }
+function lock(on) { busy = on; document.querySelectorAll('button').forEach(b => b.disabled = on); }
 function failed(message) {
-  busy = false; $('save').disabled = false;
+  lock(false);
   say('Something went wrong: ' + message + ' Press Save again. It will not be written twice.');
 }
 $('form').onchange = outOnly;
+function typed() {
+  const form = { id: id, way: way() };
+  FIELDS.forEach(f => form[f] = $(f).value);
+  return form;
+}
+function lists(data) {
+  options($('account'), data.accounts); options($('into'), data.accounts); options($('client'), data.clients);
+  data.categories.forEach(c => $('categories').appendChild(new Option(c, c)));
+  data.names.forEach(n => $('names').appendChild(new Option(n, n)));
+  options($('part'), data.parts);
+}
+function fill(form) {
+  FIELDS.forEach(f => $(f).value = form[f] || ''); // again: the lists were not all open the first time
+  document.querySelectorAll('[name=way]').forEach(r => r.checked = r.value === form.way);
+}
+`;
+
+const ADD_JS = `
 $('form').onsubmit = event => {
   event.preventDefault();
   if (busy) return;
-  busy = true; $('save').disabled = true; say('Saving...', true);
-  const form = { id: id, way: way() };
-  FIELDS.forEach(f => form[f] = $(f).value);
-  call('savePayment', form, answer => {
-    busy = false; $('save').disabled = false;
+  lock(true); say('Saving...', true);
+  call('savePayment', typed(), answer => {
+    lock(false);
     say(answer.message, answer.ok);
     if (!answer.saved) return;
     $('form').reset(); $('date').value = today; outOnly(); id = fresh();
@@ -141,21 +160,51 @@ $('form').onsubmit = event => {
 };
 call('paymentChoices', null, data => {
   today = data.today;
-  options($('account'), data.accounts); options($('into'), data.accounts); options($('client'), data.clients);
-  data.categories.forEach(c => $('categories').appendChild(new Option(c, c)));
-  data.names.forEach(n => $('names').appendChild(new Option(n, n)));
-  options($('part'), data.parts);
+  lists(data);
   const last = data.unfinished;
   id = last ? last.id : fresh();
   $('date').value = today;
-  if (last) {
-    FIELDS.forEach(f => $(f).value = last[f] || ''); // again: the lists were not all open the first time
-    document.querySelectorAll('[name=way]').forEach(r => r.checked = r.value === last.way);
-  }
+  if (last) fill(last);
   outOnly();
   $('save').disabled = false;
   say(last ? 'The last save did not finish. It is filled in here again: press Save. It will not be written twice.' : '', !last);
 }, message => say('Could not open the form: ' + message + ' Close this box and try again.'));
+`;
+
+// the same fields, filled from the next answer of the Site tab
+const SITE_HTML = PAYMENT_HTML.replace('>Save</button>', '>Save</button> <button type="button" id="skip" disabled>Skip</button>')
+  .replace('<form id="form">', '<p><span id="left"></span> <a id="photo" target="_blank" rel="noopener" hidden>Photo of the bill</a></p><form id="form">');
+
+const SITE_JS = `
+let row;
+const broken = message => say('Something went wrong: ' + message + ' Close this box and open it again.');
+function next(told, ok) { // told: what became of the last one
+  lock(true);
+  call('nextSitePayment', null, answer => {
+    $('form').reset(); $('photo').hidden = true; $('left').textContent = '';
+    if (!answer) { outOnly(); say((told ? told + ' ' : '') + 'No answer is left to add.', true); return; }
+    row = answer.row; id = answer.form.id; fill(answer.form); outOnly();
+    $('left').textContent = answer.left + ' left';
+    if (answer.photo) { $('photo').href = answer.photo; $('photo').hidden = false; }
+    lock(false);
+    say([told, answer.problem].filter(Boolean).join(' '), ok && !answer.problem);
+  }, broken);
+}
+$('form').onsubmit = event => {
+  event.preventDefault();
+  if (busy) return;
+  lock(true); say('Saving...', true);
+  call('saveSitePayment', { row: row, form: typed() }, answer => {
+    if (answer.done) return next(answer.message, answer.ok);
+    lock(false); say(answer.message, answer.ok);
+  }, failed);
+};
+$('skip').onclick = () => {
+  if (busy) return;
+  lock(true); say('Skipping...', true);
+  call('skipSitePayment', row, () => next('Skipped.', true), broken);
+};
+call('paymentChoices', null, data => { lists(data); next('', true); }, broken);
 `;
 
 const CLIENT_HTML = `<form id="form"><label class="wide">Client's name<input id="name" autocomplete="off" autofocus></label>
@@ -200,7 +249,11 @@ function dialog(title, html, script, height) {
   const page = HtmlService.createHtmlOutput(STYLE + html + '<script>' + COMMON + script + '</script>').setWidth(480).setHeight(height);
   SpreadsheetApp.getUi().showModalDialog(page, title);
 }
-function showAddPayment() { dialog('Add payment', PAYMENT_HTML, PAYMENT_JS, 610); }
+function showAddPayment() { dialog('Add payment', PAYMENT_HTML, PAYMENT_JS + ADD_JS, 610); }
+function showSitePayments() {
+  if (!SpreadsheetApp.getActive().getSheetByName(SITE)) return SpreadsheetApp.getUi().alert(NO_SITE);
+  dialog('Add site payments', SITE_HTML, PAYMENT_JS + SITE_JS, 660);
+}
 function showNewClient() { dialog('New client', CLIENT_HTML, CLIENT_JS, 190); }
 function showOpenClient() { dialog('Open client', OPEN_HTML, OPEN_JS, 420); }
 
@@ -223,15 +276,22 @@ function paymentChoices() {
   };
 }
 
-/** Writes the form into the next free row of Entries. saved: the row is there, ok: and its Check is in order. */
+const word = v => String(v == null ? '' : v).trim();
+// a comma only where lakhs or thousands have one, so that "1,5" is not read as 15
+const amount = v => { const s = word(v); return s === '' ? '' : /^(\d*\.?\d+|\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?)$/.test(s) ? Number(s.replace(/,/g, '')) : NaN; };
+
 function savePayment(form) {
+  LockService.getDocumentLock().waitLock(15000); // one at a time, so two saves cannot get the same row
+  return writePayment(form);
+}
+
+/**
+ * Writes the form into the next free row of Entries; the caller holds the lock. saved: the row is there, ok: and its Check is
+ * in order. also(row) writes what goes with that row, in the same flush.
+ */
+function writePayment(form, also) {
   const book = SpreadsheetApp.getActive(), entries = book.getSheetByName(ENTRIES), zone = book.getSpreadsheetTimeZone();
   const no = why => ({ saved: false, ok: false, message: 'Not saved. ' + why });
-  const word = v => String(v == null ? '' : v).trim();
-  // a comma only where lakhs or thousands have one, so that "1,5" is not read as 15
-  const amount = v => { const s = word(v); return s === '' ? '' : /^(\d*\.?\d+|\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?)$/.test(s) ? Number(s.replace(/,/g, '')) : NaN; };
-  LockService.getDocumentLock().waitLock(15000); // one at a time, so two saves cannot get the same row
-
   const day = word(form.date);
   const date = /^20\d\d-\d\d-\d\d$/.test(day) ? Utilities.parseDate(day, zone, 'yyyy-MM-dd') : null;
   if (!date || Utilities.formatDate(date, zone, 'yyyy-MM-dd') !== day) return no('Enter a real date.');
@@ -256,10 +316,12 @@ function savePayment(form) {
   const last = JSON.parse(props.getProperty('payment') || 'null');
   const key = r => JSON.stringify(r.map(String));
   const held = last && used[last.row - 1] ? key(used[last.row - 1]) : '';
-  // the same press again, or a run that was stopped: if its row holds this form, it is saved already
-  let n = last && (last.id === form.id || !last.done) && held === key(row) ? last.row : 0;
+  // the same press again, or a run that was stopped: if its row holds this form, it is saved already. A site answer is only
+  // ever the same by its id: the next one may hold the very same payment
+  let n = last && (last.id === form.id || (!last.done && !String(last.id).startsWith('site-'))) && held === key(row) ? last.row : 0;
   // the same box, changed after a save whose answer never arrived: a second row would pay it twice
   if (!n && last && last.id === form.id && held === last.key) {
+    if (also) { also(last.row); SpreadsheetApp.flush(); }
     props.setProperty('payment', JSON.stringify({ ...last, done: true }));
     return no('This box already saved Entries row ' + last.row + ', before you changed it. Correct that row in Entries, or close this box and open it again for another payment.');
   }
@@ -269,8 +331,9 @@ function savePayment(form) {
     props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: false, form: form, key: key(row) })); // before the write
     // the apostrophe keeps text as text: never a formula, a date or a number
     entries.getRange(n, 1, 1, row.length).setValues([row.map(v => (typeof v === 'string' && v !== '' ? "'" + v : v))]);
-    SpreadsheetApp.flush();
   }
+  if (also) also(n);
+  SpreadsheetApp.flush();
   props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: true, key: key(row) }));
 
   let check = 'OK';
@@ -281,6 +344,86 @@ function savePayment(form) {
   }
   const ok = check.startsWith('OK');
   return { saved: true, ok: ok, message: ok ? 'Saved in Entries row ' + n + '.' : 'Entries row ' + n + ' needs a look: ' + check };
+}
+
+// ---- payments entered on site: the form's answers wait in the Site tab until someone adds them
+
+/** The Site tab as it is now, its columns found by the question's words. The first run adds Status after the last one. */
+function siteTab() {
+  const site = SpreadsheetApp.getActive().getSheetByName(SITE);
+  if (!site) throw new Error(NO_SITE);
+  const rows = site.getRange(1, 1, site.getMaxRows(), site.getMaxColumns()).getValues();
+  const heads = rows[0].map(h => word(h).toLowerCase());
+  const at = name => heads.indexOf(name.toLowerCase());
+  const missing = ['Date', 'Money out or in', 'Amount'].find(name => at(name) < 0);
+  if (missing) throw new Error('The Site tab has no column "' + missing + '". Help says what to call each question.');
+  let status = at('Status');
+  if (status < 0) {
+    status = heads.reduce((end, h, i) => (h ? i + 1 : end), 0);
+    if (status >= site.getMaxColumns()) site.insertColumnAfter(status);
+    site.getRange(1, status + 1).setValue('Status');
+  }
+  const cell = (row, name) => { const v = rows[row - 1][at(name)]; return v === undefined ? '' : v; };
+  // the time of the answer goes into its id, so that a row that moved is not taken for another answer
+  const id = row => {
+    const stamp = rows[row - 1][Math.max(at('Timestamp'), 0)];
+    return 'site-' + row + '-' + (stamp instanceof Date ? stamp.getTime() : stamp);
+  };
+  const waiting = row => row > 1 && row <= rows.length && !word(rows[row - 1][status]) && rows[row - 1].some(v => v !== '');
+  return { site: site, rows: rows, status: status, cell: cell, id: id, waiting: waiting };
+}
+
+const photoLink = v => word(v).split(/[\s,]+/).find(s => s.startsWith('https://')) || '';
+
+/** The first answer not yet added, as the fields of the payment form. null: none is left. */
+function nextSitePayment() {
+  const tab = siteTab(), left = tab.rows.map((r, i) => i + 1).filter(tab.waiting);
+  if (!left.length) return null;
+  const book = SpreadsheetApp.getActive(), row = left[0], get = name => tab.cell(row, name);
+  // on site they type the number or the name, not both
+  const typed = word(get('Client')).replace(/\s+/g, ' '), want = typed.toLowerCase();
+  const same = choices(book.getSheetByName(ENTRIES), 'C').filter(c => {
+    const l = c.toLowerCase();
+    return l === want || l.split(' ')[0] === want || l.slice(l.indexOf(' ') + 1) === want;
+  });
+  const client = typed && same.length === 1 ? same[0] : '';
+  const day = get('Date'), way = word(get('Money out or in')).toLowerCase();
+  return {
+    row: row, left: left.length, photo: photoLink(get('Photo of the bill')),
+    problem: typed && !client ? 'The client typed was "' + typed + '". Choose the client.' : '',
+    form: {
+      id: tab.id(row), date: day instanceof Date ? Utilities.formatDate(day, book.getSpreadsheetTimeZone(), 'yyyy-MM-dd') : '',
+      way: ['Money in', 'Money out'].find(w => w.toLowerCase() === way) || '', amount: word(get('Amount')), account: word(get('Account')),
+      what: word(get('Description')), client: client, category: word(get('Category')), into: '', charged: '', part: '', material: '',
+      payee: word(get('Paid to')),
+    },
+  };
+}
+
+/** savePayment's answer, and done: the box goes to the next answer. */
+function saveSitePayment({ row, form }) {
+  LockService.getDocumentLock().waitLock(15000); // the check and the write under one lock: two people cannot add one answer
+  const tab = siteTab();
+  const gone = why => ({ saved: false, ok: false, done: true, message: 'Not saved. ' + why });
+  if (!tab.rows[row - 1] || form.id !== tab.id(row)) return gone('The Site tab changed while this box was open.');
+  const status = word(tab.rows[row - 1][tab.status]);
+  if (status) return gone('This answer was already ' + status[0].toLowerCase() + status.slice(1) + '.');
+  const photo = photoLink(tab.cell(row, 'Photo of the bill'));
+  let marked = false;
+  const answer = writePayment(form, n => {
+    marked = true;
+    tab.site.getRange(row, tab.status + 1).setValue('Added, Entries row ' + n);
+    if (photo) SpreadsheetApp.getActive().getSheetByName(ENTRIES).getRange(n, 2).setNote('Bill photo: ' + photo);
+  });
+  return marked ? { ...answer, done: true } : answer;
+}
+
+function skipSitePayment(row) {
+  LockService.getDocumentLock().waitLock(15000);
+  const tab = siteTab();
+  if (!tab.waiting(row)) return;
+  tab.site.getRange(row, tab.status + 1).setValue('Skipped');
+  SpreadsheetApp.flush();
 }
 
 function createClient(name) {

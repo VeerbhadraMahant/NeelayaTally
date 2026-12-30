@@ -5,7 +5,7 @@ A small script puts buttons on the Home tab that add a payment, make a new clien
 The buttons are for a computer: they do not work in the Sheets phone app, and only someone signed in to Google can use them.
 The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
 sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) design and
-[payments due, statement and limits](superpowers/specs/2026-12-31-due-site-bank-design.md) add to it. The sheet itself is never committed here.
+[payments due, statement, limits, site entry](superpowers/specs/2026-12-31-due-site-bank-design.md) add to it. The sheet itself is never committed here.
 
 ## Make a new master
 
@@ -27,6 +27,7 @@ sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) d
    sheet that never had Home check that the column is empty. A sheet in use keeps its old Help text.
    Reload the sheet. A `Tally` menu appears beside Help; choose Tally > Set up buttons. It puts the buttons on Home and a
    New client button on Project Information (where the old tick box was). It can be run again at any time.
+   For payments typed on a phone at the site, make [the form](site-form.md) once.
    **Google permission:** the first time each person uses the menu or a button, Google asks them to allow the script to work
    with this spreadsheet and to show boxes over it. They choose their account and Allow, then press again. If Google says the
    app is not verified, it is this sheet's own script: Advanced, then continue. This cannot be skipped. A browser signed in
@@ -45,7 +46,7 @@ After any change to `sheet/`, do this for all eight cases: 0 (one example of eac
 1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries), 4 (10,505 rows and 990 plan lines), 5 (Part and Material amount), 6 (Job plan) and 7 (Payments due). Case 4 needs a few seconds to
 calculate after the upload; read it again if it shows differences at first.
 
-`node sheet/check.mjs` runs the script's saving and new-client code against a stand-in for Google Sheets.
+`node sheet/check.mjs` runs the script's code (saving, new client, site payments) against a stand-in for Google Sheets.
 [The hand-typed test cases](sheet-test-cases.md) cover what those cannot: the buttons, and typing the way the client does.
 
 The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUTTONS` in `build.py`, run
@@ -71,6 +72,8 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
   the current month (that line is kept in `Lists`, cell H2).
 - The Statement tab is what a client may see: quotes, their payments and what is still due. It reads no cost, charge, margin,
   payee, account, note or description; keep it that way. The PDF is made by hand, from columns A to D.
+- Answers of the site form wait in the tab `Site`. Add site payments saves them through the same code as Add payment, and marks
+  each in that tab's Status column, under the same lock, so two people cannot add one twice.
 - A row typed in Entries for a client also shows on the client's tab in "Labour and execution from Entries" or "Material
   from Entries". Part (column J) decides which; blank follows the category's group. Both divides it: Material amount (column
   K) goes to the material list and the rest to the labour list. The accounts count the payment once.

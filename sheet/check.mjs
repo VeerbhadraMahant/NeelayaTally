@@ -7,10 +7,12 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 function Sheet(name, rows, cols) {
   const data = Array.from({ length: rows }, () => Array(cols).fill(''));
   const rules = {};
-  const images = [];
+  const images = [], notes = {};
   const sheet = {
-    name, data, rules, images, active: false,
-    getName: () => name, getMaxRows: () => data.length, getMaxColumns: () => cols, getIndex: () => 1, getSheetId: () => name.length,
+    name, data, rules, images, notes, active: false,
+    getName: () => name, getMaxRows: () => data.length, getMaxColumns: () => data[0].length,
+    insertColumnAfter: () => data.forEach(r => r.push('')),
+    getIndex: () => 1, getSheetId: () => name.length,
     activate: () => { sheet.active = true; }, setRowHeight: () => {}, getProtections: () => [],
     getImages: () => [...images],
     insertImage: (blob, column, row) => {
@@ -28,6 +30,7 @@ function Sheet(name, rows, cols) {
         const [from, to = from] = a.split(':').map(s => [Number(s.slice(1)), s.charCodeAt(0) - 64]);
         [a, b, h, w] = [from[0], from[1], to[0] - from[0] + 1, to[1] - from[1] + 1];
       }
+      assert.ok(a - 1 + h <= data.length && b - 1 + w <= data[0].length, `outside ${name}: ${a},${b},${h},${w}`);
       const each = write => { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) write(r, c); };
       // as Sheets: an apostrophe keeps text as text and is not read back; a bare = would be a formula
       const keep = v => {
@@ -41,6 +44,7 @@ function Sheet(name, rows, cols) {
         setValues: v => { each((r, c) => { data[a - 1 + r][b - 1 + c] = keep(v[r][c]); }); return range; },
         clear: () => { each((r, c) => { data[a - 1 + r][b - 1 + c] = ''; }); return range; },
         clearContent: () => range.clear(),
+        setNote: note => { notes[`${a},${b}`] = note; return range; },
         getDataValidation: () => rules[`${a},${b}`] ?? null,
         setDataValidation: () => range, clearDataValidations: () => range,
       };
@@ -68,12 +72,12 @@ const book = {
   deleteSheet: s => sheets.splice(sheets.indexOf(s), 1),
 };
 const store = new Map();
-let stopAt = null, page = '';
+let stopAt = null, page = '', told = null;
 const google = {
   SpreadsheetApp: {
     getActive: () => book, ProtectionType: { SHEET: 1 },
     flush: () => { if (stopAt === 'flush') { stopAt = null; throw new Error('stopped'); } },
-    getUi: () => ({ showModalDialog: () => {}, alert: m => assert.fail(m) }),
+    getUi: () => ({ showModalDialog: () => {}, alert: m => { told = m; } }),
   },
   PropertiesService: { getUserProperties: () => ({ getProperty: k => store.get(k) ?? null, setProperty: (k, v) => store.set(k, v) }) },
   LockService: { getDocumentLock: () => ({ waitLock: () => {} }) },
@@ -83,7 +87,8 @@ const google = {
   },
   HtmlService: { createHtmlOutput: html => { page = html; const o = { setWidth: () => o, setHeight: () => o }; return o; } },
 };
-const names = ['savePayment', 'paymentChoices', 'createClient', 'clientTabs', 'openClient', 'setupButtons', 'showAddPayment', 'showNewClient', 'showOpenClient', 'IMAGES'];
+const names = ['savePayment', 'paymentChoices', 'createClient', 'clientTabs', 'openClient', 'setupButtons', 'showAddPayment', 'showNewClient', 'showOpenClient', 'IMAGES',
+  'showSitePayments', 'nextSitePayment', 'saveSitePayment', 'skipSitePayment'];
 const run = new Function(...Object.keys(google), read('images.gs') + read('buttons.gs') + `\nreturn { ${names} };`)(...Object.values(google));
 
 const form = (more = {}) => ({ id: 'a', date: '2026-12-05', way: 'Money in', amount: '30,000', account: 'Current', what: 'Advance', client: 'P01 Sample', category: 'Design fee', into: '', charged: '', ...more });
@@ -194,13 +199,71 @@ run.setupButtons();
 run.setupButtons();
 const home = book.getSheetByName('Home');
 assert.equal(home.images.length, run.IMAGES.length);
-assert.ok(['goJobPlan', 'goPeople', 'goDue', 'goStatement'].every(f => run.IMAGES.some(i => i.run === f)));
+assert.ok(['showSitePayments', 'goJobPlan', 'goPeople', 'goDue', 'goStatement'].every(f => run.IMAGES.some(i => i.run === f)));
 assert.ok(home.images.every(i => i.title && i.script));
 assert.equal(info.images.length, 1);
 assert.equal(info.data[2][0], '');
 
+// payments entered on site
+told = null;
+run.showSitePayments();
+assert.equal(told, 'There is no Site tab yet. Help says how to make the form.');
+const site = Sheet('Site', 5, 10);
+sheets.push(site);
+const heads = ['Timestamp', 'Amount', 'Client', 'Date', 'Money out or in', 'Photo of the bill', 'Account', 'Description', 'Paid to', 'Category'];
+const answer = (stamp, amount, client, way, photo, what) =>
+  [new Date(stamp), amount, client, new Date('2026-12-07T00:00:00Z'), way, photo, 'Cash', what, '=Ram', 'Plywood'];
+site.data.splice(0, 4, [...heads], answer('2026-12-07T10:00:00Z', 500, 'sample', 'Money out', 'https://drive.example/a, https://drive.example/b', '=1+1'),
+  answer('2026-12-07T11:00:00Z', 700, 'Nobody', 'Money in', 'javascript:alert(1)', 'Tea'),
+  answer('2026-12-07T12:00:00Z', 900, '', 'Money out', '', 'Sand'));
+entries.data.slice(1).forEach(r => r.fill('', 0, 12));
+store.clear();
+let next = run.nextSitePayment();
+assert.equal(site.data[0][10], 'Status');
+assert.deepEqual([next.row, next.left, next.photo, next.problem], [2, 3, 'https://drive.example/a', '']);
+assert.deepEqual(next.form, { id: next.form.id, date: '2026-12-07', way: 'Money out', amount: '500', account: 'Cash', what: '=1+1', client: 'P01 Sample',
+  category: 'Plywood', into: '', charged: '', part: '', material: '', payee: '=Ram' });
+assert.match(next.form.id, /^site-2-\d+$/);
+let saved = run.saveSitePayment(next);
+assert.deepEqual([saved.saved, saved.done, saved.message], [true, true, 'Saved in Entries row 2.']);
+assert.equal(filled(), 1);
+assert.equal(entries.data[1][1], '=1+1');
+assert.equal(site.data[1][10], 'Added, Entries row 2');
+assert.equal(entries.notes['2,2'], 'Bill photo: https://drive.example/a');
+// the same answer again, also by another person who has no note of the first save
+store.clear();
+saved = run.saveSitePayment(next);
+assert.deepEqual([saved.saved, saved.done, saved.message], [false, true, 'Not saved. This answer was already added, Entries row 2.']);
+assert.equal(filled(), 1);
+run.skipSitePayment(2);
+assert.equal(site.data[1][10], 'Added, Entries row 2');
+// an unknown client; a link that is not https is not shown
+next = run.nextSitePayment();
+assert.deepEqual([next.row, next.left, next.form.way, next.form.client, next.photo], [3, 2, 'Money in', '', '']);
+assert.match(next.problem, /"Nobody"/);
+// stopped after the write: tried again it is one row, even if the Status never got there
+stopAt = 'flush';
+assert.throws(() => run.saveSitePayment(next), /stopped/);
+site.data[2][10] = '';
+assert.equal(run.saveSitePayment(next).message, 'Saved in Entries row 3.');
+assert.equal(filled(), 2);
+assert.equal(site.data[2][10], 'Added, Entries row 3');
+// and changed before trying again: no second row, and the answer is marked
+site.data[2][10] = '';
+saved = run.saveSitePayment({ row: 3, form: { ...next.form, amount: '701' } });
+assert.deepEqual([saved.saved, saved.done, site.data[2][10]], [false, true, 'Added, Entries row 3']);
+assert.equal(filled(), 2);
+// an answer that is not good stays waiting; a row that moved in the Site tab is not written
+next = run.nextSitePayment();
+assert.equal(run.saveSitePayment({ row: 4, form: { ...next.form, amount: '' } }).done, undefined);
+assert.equal(run.saveSitePayment({ row: 4, form: { ...next.form, id: 'site-4-1' } }).saved, false);
+assert.deepEqual([filled(), site.data[3][10]], [2, '']);
+run.skipSitePayment(4);
+assert.equal(site.data[3][10], 'Skipped');
+assert.equal(run.nextSitePayment(), null);
+
 // each box's page script is at least valid JavaScript, and every id it asks for is in the page
-for (const show of [run.showAddPayment, run.showNewClient, run.showOpenClient]) {
+for (const show of [run.showAddPayment, run.showNewClient, run.showOpenClient, run.showSitePayments]) {
   show();
   const script = page.split('<script>')[1].split('</script>')[0];
   new Function(script);
