@@ -772,6 +772,30 @@ def help_tab(ws):
                  f'On a phone, or without the script: duplicate the tab {TEMPLATE}, choose the project at its top, and write the tab\'s exact name in {INFO}.']:
         ws.append([line])
     ws.append([])
+    ws.append(['Job plan'])
+    for line in ['On the Job plan tab, type one line for each client, trade and person. The trade is a category, such as Carpenter or Plywood.',
+                 'Plan is what you expect to pay in all, not what the client is charged. Change it at any time.',
+                 'If you do not know a plan amount yet, leave it blank. Until then only what is paid counts, and the planned profit stays blank.',
+                 'Under Paid to, name the person or shop, on the line and on each payment. A line with no name is for anyone in that trade.',
+                 'A name spelled differently is another person. Capital letters and extra spaces do not matter.',
+                 'A payment with no name counts on the line with no name, or on the only line of that trade.',
+                 'A payment that fits no line still counts in the cost. The People tab lists it, and what each person was paid and is still owed.',
+                 'Tick Done when nothing more will be paid on a line.',
+                 'A return is money in, with its category, such as Plywood, and the shop under Paid to. It lowers what was paid.',
+                 "The top of each client's tab shows the job's cost and profit. Add the project quote to see the profit.",
+                 'Short by means the money left will not cover what is still to pay and the fees not taken yet. Ask the client for money.',
+                 "For old design and execution fees you already took, add a row in the client's tab: Fee or margin taken, Before start.",
+                 'Without that row the job can look short when it is not.',
+                 'Made-up example: quotes of 40,000 for design, 30,000 for execution and 3,00,000 for the project. The client has paid 2,00,000.']:
+        ws.append([line])
+    ws.append(['Job plan line', 'Plan', 'Paid so far'])
+    for row in [('Carpenter, Carpenter A', '1,00,000', '60,000'), ('Plywood, Vendor A', '90,000', '95,000'), ('Electrician, no name', '60,000', '20,000')]:
+        ws.append(row)
+    for line in ['Planned cost 2,50,000 and planned profit 50,000. The plywood went 5,000 over, so expected cost is 2,55,000.',
+                 'Expected profit is 45,000, or 1,15,000 with the design and execution fees.',
+                 'Still to pay is 80,000 but the money left is 25,000, so the job is Short by 55,000.']:
+        ws.append([line])
+    ws.append([])
     ws.append(['Paid from', 'Use it when', 'Made-up example'])
     for row in [('Current, Savings, Cash', 'Money left that account. For a credit, money arrived there.', '12,000 debit, Carpenter, Cash'),
                 ('Current to Savings, Cash to Savings', "The firm takes its fee out of the client's money", f'11,000 debit, {FEE}, Current to Savings'),
@@ -982,9 +1006,9 @@ def style(tabs, W, clients):
         table = row[1].value is not None
         for c in row:
             c.font, c.alignment = plain, Alignment(vertical='top', wrap_text=table)
-        if first in ('How to use this sheet', 'Home', 'A new client'):
+        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan'):
             row[0].font = Font(name='Merriweather', size=14, color=INK)
-        if first in ('Paid from', 'In Entries'):
+        if first in ('Paid from', 'In Entries', 'Job plan line'):
             header(ws, row[0].row, last=3)
     for name in ('Workings', 'Lists'):
         header(tabs[name], 1)

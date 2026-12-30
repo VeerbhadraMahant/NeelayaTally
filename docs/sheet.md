@@ -4,7 +4,7 @@ A Google Sheet that keeps the accounts with formulas: no app, nothing to host, n
 A small script puts buttons on the Home tab that add a payment, make a new client's tab and open a tab. The formulas work without it.
 The buttons are for a computer: they do not work in the Sheets phone app, and only someone signed in to Google can use them.
 The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
-sheet designs. The sheet itself is never committed here.
+sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) design adds to it. The sheet itself is never committed here.
 
 ## Make a new master
 
@@ -16,7 +16,10 @@ sheet designs. The sheet itself is never committed here.
 4. Extensions > Apps Script: replace what is in `Code.gs` with `sheet/buttons.gs`, add a second script file named `images`
    with `sheet/images.gs`, and save. A copy of the sheet keeps the script; a new upload does not.
    Then add the first tab, Home: `python sheet/build.py home ids.json` prints its changes, sent the same way as step 3. It needs
-   only the ids from step 3, so it also works on a sheet already in use. If that sheet has a Home tab, list it in `ids.json`
+   only the ids from step 3, so it also works on a sheet already in use, if that sheet already has the new columns (Paid to,
+   the Job plan and People tabs, and the three job figures in Project Information). An older sheet needs its columns moved
+   first; nothing here does that. Before replacing the script on a sheet in use, finish any Add payment that did not finish
+   saving: open the box and press Save. If the sheet has a Home tab, list it in `ids.json`
    too: it is replaced (finish any save that is waiting on it first; what is typed in its boxes is lost), and no other tab's
    data is touched. Home takes column X of Project Information for the tab ids, under the heading `Tab id` in row 8, so on a
    sheet that never had Home check that the column is empty. A sheet in use keeps its old Help text.
@@ -51,6 +54,11 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
 - A long formula sits in the heading row of its column, so deleting or sorting rows cannot remove it.
 - A tab is found by the name written in Project Information. A project is known by its number, so a client can be renamed.
 
+- The Job plan has one line per client, trade and person. A payment counts for a job when it has that client and a spending
+  category, and goes to one line of the same client and trade: the line with the same Paid to; else the line with a blank
+  Paid to; else, if the payment has no Paid to and there is only one line, that line. Otherwise it is listed on People as not
+  in the plan, and still counts in the job's cost. Names compare without regard to capitals and extra spaces.
+- Adding or deleting rows is safe in Job plan and Project Information.
 - A row typed in Entries for a client also shows on the client's tab in "Labour and execution from Entries" or "Material
   from Entries". Part (column J) decides which; blank follows the category's group. Both divides it: Material amount (column
   K) goes to the material list and the rest to the labour list. The accounts count the payment once.

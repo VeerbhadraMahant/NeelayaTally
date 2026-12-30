@@ -21,19 +21,19 @@ After each step, wait until the sheet has finished calculating, then compare.
 
 ## B. Typing in a client's tab
 
-Start: make the client `Test Client B` with New client. Labour rows start at A16, material rows at K16.
+Start: make the client `Test Client B` with New client. Labour rows start at A16, material rows at L16.
 
 | Step | Do | Expect |
 |---|---|---|
 | B1 | A16: 1-Dec-2026, First payment, Project payment, Credit 50000, Current | Current 50,000. Money left 50,000 |
 | B2 | A17: 2-Dec-2026, Carpenter work, Carpenter, Debit 12000, Cash | Cash -12,000. Money left 38,000 |
-| B3 | K16: 3-Dec-2026, Laminate sheets, Laminate, Debit 10000, Current, Actually paid 9000 | Current 41,000. Money left 28,000. Margin 1,000 |
+| B3 | L16: 3-Dec-2026, Laminate sheets, Laminate, Debit 10000, Current, Actually paid 9000 | Current 41,000. Money left 28,000. Margin 1,000 |
 | B4 | A18: 4-Dec-2026, Our fee, Fee or margin taken, Debit 5000, Current to Savings | Current 36,000. Savings 5,000. Money left 23,000. Fee taken 5,000 |
 | B5 | A19: 5-Dec-2026, Salary share, Salary, Debit 2000, No payment | Accounts unchanged. Money left 21,000 |
 | B6 | A20: 6-Dec-2026, Tempo, Transport, Debit 700, Paid from left blank | The row counts, in orange. Money left 20,300, accounts unchanged. A2 counts the rows with no Paid from: 1 |
 | B7 | Choose Cash in that row | Cash -12,700. A2 says "Every row is OK." |
 | B8 | Change the carpenter's 12000 to 11000 | Cash -11,700. Money left 21,300. Firm's own money 8,000 |
-| B9 | Clear the carpenter's own cells (A17:E17 and G17:H17) | Cash -700. Money left 32,300. Firm's own money still 8,000 |
+| B9 | Clear the carpenter's own cells (A17:E17 and G17:I17) | Cash -700. Money left 32,300. Firm's own money still 8,000 |
 | B10 | Project Information K9 (Project Fees, Quote): 90000 | Balance beside it 40,000, and the same in the client's tab (F8) |
 
 ## C. Typing in Entries, their own way
@@ -42,7 +42,7 @@ Start: make the client `Test Client C` with New client.
 
 | Step | Do | Expect |
 |---|---|---|
-| C1 | Row 2: 1-Dec-2026, Advance, the client, Project payment, Money in 30000, Current | Current 30,000. Money left 30,000. The row shows in the client's tab, in the list at U16 |
+| C1 | Row 2: 1-Dec-2026, Advance, the client, Project payment, Money in 30000, Current | Current 30,000. Money left 30,000. The row shows in the client's tab, in the list at AQ16 |
 | C2 | Row 3: 2-Dec-2026, Office rent, no client, Office, Money out 8000, Current | Current 22,000. Money left still 30,000. Firm's own money -8,000 |
 | C3 | Row 4: 3-Dec-2026, To savings, no client, no category, Money out 4500, Current, To account Savings | Current 17,500. Savings 4,500 |
 | C4 | Row 5: 4-Dec-2026, Ply, the client, Plywood, Money out 9000, Current, Charged to client 10000 | Current 8,500. Money left 20,000. Margin 1,000 |
@@ -52,7 +52,7 @@ Start: make the client `Test Client C` with New client.
 | C8 | Row 9: 8-Dec-2026, Mistake, no client, no category, Money in 100 and Money out 100, Cash | Red: "Fill in Money in or Money out, not both." No figure changes |
 | C9 | Clear Money in on that row | Check OK. Cash 4,250 |
 | C10 | In the client's tab, A16: 4-Dec-2026, Ply, Plywood, Debit 10000, Current, Actually paid 9000 | Entries row 5 asks "Typed twice?" and still counts. Current -500 |
-| C11 | Clear those cells again (A16:E16, G16:H16) | Current 8,500. The question is gone |
+| C11 | Clear those cells again (A16:E16, G16:I16) | Current 8,500. The question is gone |
 | C12 | In Entries, delete the whole of row 3 (Office rent) | Current 16,500. Every other row still has its Check |
 | C13 | Next free row: 9-Dec-2026, Part payment, the client, Category `Advance` (their own word), Money in 2000, Cash | Check says it counts as Project payment. Cash and Received rise by 2,000. Monthly: Money in rises, Money out does not change |
 
@@ -69,7 +69,7 @@ Start: make the client `Test Client D` with New client.
 | D5 | Real balance, Current: Real balance 114000, Date checked 5-Dec-2026 | Balance here that day 115,000. Difference 1,000. It says a payment out may be missing |
 | D6 | Entries row 2: 5-Dec-2026, Lunch at site, no client, Site food, Money out 1000, Current | Difference 0, "Matches." Current 114,000 |
 | D7 | Client's tab, A18: 6-Dec-2026, Wrong amount, Carpenter, Debit `abc`, Cash | Red: type the amount as a plain number. No figure changes |
-| D8 | Clear A18:H18's typed cells. A18: `31-Feb-2026`, Wrong date, Carpenter, Debit 100, Cash | Red: enter a real date. No figure changes |
+| D8 | Clear A18:I18's typed cells. A18: `31-Feb-2026`, Wrong date, Carpenter, Debit 100, Cash | Red: enter a real date. No figure changes |
 | D9 | Try to type `5` over the automatic Balance in F16 | Google Sheets warns first. Cancel, and nothing changes |
 
 ## M. New client from the menu
@@ -139,3 +139,26 @@ Start: a client with a tab, and nothing typed for it yet. All rows are Money out
 
 After I1 to I12 and I14, the client's tab reads: Spent on labour 6,900.00, Spent on material 5,000.00, Money left 6,600.00,
 Margin so far 200.00, Fee taken 1,500.00, with 7 rows under Labour, 5 under Material and 11 under all rows.
+
+| Step | Do | Expect |
+|---|---|---|
+| I16 | Then a return: Money in 300, Plywood, Part blank, into Current | A row under "Material from Entries" with 300 under Credit. Spent on material 4,700.00, Money left 6,900.00 |
+
+## J. Job plan
+
+Start: make the client `Test Client J` with New client. The payments are made with Add payment, for this client.
+
+| Step | Do | Expect |
+|---|---|---|
+| J1 | Project Information, in the client's row: Design quote 40000, Execution quote 30000, Project quote 300000 | The client's tab says "No job plan yet." |
+| J2 | Job plan, three lines for the client: Carpenter, `Carpenter A`, 100000; Plywood, `Vendor A`, 90000; Electrician, no name, 60000 | Check OK on each. Still to pay, all jobs 2,50,000.00 |
+| J3 | Add payment, all with Current: In 200000, Project payment; Out 60000, Carpenter, `Carpenter A`; Out 95000, Plywood, `Vendor A`; Out 20000, Electrician, no name | The client's tab: planned cost 2,50,000.00, expected cost 2,55,000.00, planned profit 50,000.00, expected profit 45,000.00, with fees 1,15,000.00, still to pay 80,000.00, Short by 55,000.00. Home: Short by 55,000.00 |
+| J4 | Open Add payment again, type `Car` in Paid to | `Carpenter A` is offered |
+| J5 | Out 1000, Carpenter, Current, Paid to `carpenter  a` | Counts on Carpenter A's line: Paid 61,000.00. People has no new person |
+| J6 | Out 500, Painter, Current, Paid to `Someone New` | People lists it under the payments not in the plan. Expected cost rises by 500, to 2,55,500.00 |
+| J7 | Tick Done on Carpenter A's line, then untick it | Still to pay on it 0.00, then 39,000.00 |
+| J8 | Clear the Electrician's plan amount, then type 60000 again | The line turns orange, planned profit is blank, and the message names 1 line. Then all as before |
+| J9 | A second line for the client: Carpenter, `CARPENTER A` | Red. No figure changes |
+| J10 | Money in 2000, Plywood, Current, Paid to `Vendor A` | Paid on the Plywood line 93,000.00. Spent on material falls by 2,000.00 |
+| J11 | Filter Paid to on Job plan by `Vendor A`, then clear the filter | One line shows. People is complete throughout |
+| J12 | Change the client's name in Project Information | Every figure stays |
