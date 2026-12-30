@@ -365,7 +365,7 @@ def build(case=None):
 
     # a job's figures, beside each project in Party. Blank where they would mislead: no line, or a line with no amount
     who = side('Party')
-    job = lambda name, value: block([name], column(name, f'IF({who}="","",{value})', who))
+    job = lambda name, value: block([name], column(name, f'IF({who}="","",{value})', p('A')))  # ROW takes a real range, not a cut one
     of_lines = lambda name: f'SUMIF({lines("Line who")},{who},{lines(name)})'
     of_rows = lambda name: f'SUMIF({w("Who")},{who},{w(name)})'
     job('Job lines', of_lines('Line one'))
