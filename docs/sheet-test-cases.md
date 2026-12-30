@@ -6,22 +6,22 @@ After each step, wait until the sheet has finished calculating, then compare.
 
 "Accounts" are the figures in Project Information row 5. "Money left", "Margin" and "Received" are the client's own columns there.
 
-## A. A new client with one tap (Project Information, B3 and the box in C3)
+## A. A new client (the New client button on Project Information)
 
 | Step | Do | Expect |
 |---|---|---|
-| A1 | Leave B3 empty and tick the box | The box unticks. D3 asks for the name first. No new tab |
-| A2 | Type `Asha Sample` in B3, tick | A tab `P01 Asha Sample` opens. Its B3 is `P01 Asha Sample` and its A2 says "Every row is OK." Project Information row 9: P01, Asha Sample, Active, P01 Asha Sample, Check OK |
-| A3 | Type `Ravi / Sample [2]`, tick at once | A tab `P02 Ravi Sample 2`. Row 10 keeps the name as typed, Check OK |
-| A4 | Type `asha sample`, tick | D3 says the client already has a tab. No new tab |
-| A5 | Row 11, by hand: `P07` and `Meena Sample`, no tab name. Then type `Meena Sample` in B3, tick | A tab `P07 Meena Sample`, linked in row 11. No second row for Meena |
-| A6 | Type `Kiran Sample`, tick | P08, in row 12, tab `P08 Kiran Sample` |
+| A1 | Press New client, leave the name empty, press Create | "Type the name first." No new tab |
+| A2 | New client `Asha Sample`, Create | A tab `P01 Asha Sample` opens. Its B3 is `P01 Asha Sample` and its A2 says "Every row is OK." Project Information row 9: P01, Asha Sample, Active, P01 Asha Sample, Check OK |
+| A3 | New client `Ravi / Sample [2]` | A tab `P02 Ravi Sample 2`. Row 10 keeps the name as typed, Check OK |
+| A4 | New client `asha sample` | The box says the client already has a tab. No new tab |
+| A5 | Row 11, by hand: `P07` and `Meena Sample`, no tab name. Then New client `Meena Sample` | A tab `P07 Meena Sample`, linked in row 11. No second row for Meena |
+| A6 | New client `Kiran Sample` | P08, in row 12, tab `P08 Kiran Sample` |
 | A7 | In Kiran's tab, row 16: 5-Dec-2026, First payment, Project payment, Credit 10000, Paid from Current | Current 10,000. Kiran's Money left 10,000. The row shows on the right side of Entries and in Current |
 | A8 | Rename Kiran's tab to `Kiran`, look, then rename it back | While renamed, row 12 is red and says no tab has that name. Afterwards everything is as in A7 |
 
 ## B. Typing in a client's tab
 
-Start: make the client `Test Client B` with the box. Labour rows start at A16, material rows at K16.
+Start: make the client `Test Client B` with New client. Labour rows start at A16, material rows at K16.
 
 | Step | Do | Expect |
 |---|---|---|
@@ -38,7 +38,7 @@ Start: make the client `Test Client B` with the box. Labour rows start at A16, m
 
 ## C. Typing in Entries, their own way
 
-Start: make the client `Test Client C` with the box.
+Start: make the client `Test Client C` with New client.
 
 | Step | Do | Expect |
 |---|---|---|
@@ -58,7 +58,7 @@ Start: make the client `Test Client C` with the box.
 
 ## D. Real balance, old rows and mistakes
 
-Start: make the client `Test Client D` with the box.
+Start: make the client `Test Client D` with New client.
 
 | Step | Do | Expect |
 |---|---|---|
@@ -72,26 +72,45 @@ Start: make the client `Test Client D` with the box.
 | D8 | Clear A18:H18's typed cells. A18: `31-Feb-2026`, Wrong date, Carpenter, Debit 100, Cash | Red: enter a real date. No figure changes |
 | D9 | Try to type `5` over the automatic Balance in F16 | Google Sheets warns first. Cancel, and nothing changes |
 
-## H. The Home tab
+## M. New client from the menu
 
-Start: a fresh copy with Home added and the script in, reloaded. The master has no money in it. "Current" and the rest are the
-balances at the top of Home. "Today" is the day of the test.
+Start: a copy that has the script, reloaded, on a computer. Use a name that is not there yet; the project numbers depend on
+what is already in the copy.
 
 | Step | Do | Expect |
 |---|---|---|
-| H1 | Open Home | Every balance 0.00. Status "Every row is OK." Date is today. Tap Entries, then the link that appears: Entries opens |
-| H2 | Name `Test Client H`, tick Make the tab | A tab with the next number opens. On Home: the answer names it, the name cell is empty, and the list shows Test Client H, underlined, Money left 0.00, Balance to come 0.00 |
-| H3 | Tick Save with the form empty | "Not saved. Choose Money in or Money out." Nothing in Entries |
-| H4 | Money in, 30000, Current, `Advance`, the client, Project payment. Tick Save | "Saved in Entries row 2." The form is empty, the date is today. Current 30,000.00, money left 30,000.00, firm's own 0.00. Client line: 30,000.00 and -30,000.00 |
-| H5 | Money out, 9000, Current, `=Ply + glue`, the client, Plywood, Charged to client 10000. Tick Save | Row 3. The description is the text `=Ply + glue`, not a formula. Current 21,000.00, money left 20,000.00, firm's own 1,000.00 |
-| H6 | Date 5-Dec-2026, Money out, 150, Cash, `Tea`, no client, Category `Chai pani`. Tick Save | Row 4 dated 05-Dec-2026, no "needs a look". Cash -150.00, all accounts 20,850.00, firm's own 850.00 |
-| H7 | Money out, 4500, Current, `To savings`, To account Savings. Tick Save | Row 5. Current 16,500.00, Savings 4,500.00, all accounts 20,850.00 |
-| H8 | Money in, 100, Cash, To account Savings. Tick Save. Then clear To account, type `abc` as the amount, tick | "Not saved. To account is only for Money out." and then "Not saved. Type the amount as a number above zero." The form keeps what was typed. No new row |
-| H9 | Money out, 200, Cash, To account Cash. Tick Save | "Entries row 6 needs a look: Choose two different accounts." Home's status turns red. Balances as in H7 |
-| H10 | Name `test client h`, tick Make the tab | It says the client already has a tab. No new tab |
-| H11 | Type the payment of H4 again. In the answer cell type `Saving in Entries row 2.`, then tick Save | As after a run that was stopped: "Saved in Entries row 2.", the form empties, no new row |
-| H12 | Project Information: type `Test Client PI` in B3, tick C3 | Its tab opens, and Home lists it with a link |
-| H13 | Money out, 10, Cash. Tap Save twice quickly | Exactly one new row. The answer is "Saved in Entries row N." |
-| H14 | Money out, 11, Cash. Tap Save, and again 3 seconds later | Exactly one new row. The answer stays "Saved in Entries row N." |
-| H15 | Name `Test Client Two` on Home, tap Make the tab twice quickly | Exactly one new tab |
-| H16 | Reload, then tap Save with the form empty | Before the tap the answer is "Tick the box to save." again. Then "Not saved. Choose Money in or Money out." |
+| M1 | Reload the sheet and wait a few seconds | A `Tally` menu appears beside Help |
+| M2 | Open Entries, then Tally > New client | A box asks for the name. It opens from any tab |
+| M3 | Leave the name empty, Create | "Type the name first." No new tab |
+| M4 | Type `Meera Test`, Create, close the box | "Made the tab ..." with the next project number. That tab is open, its B3 shows the number and name, and it says "Every row is OK." |
+| M5 | Open Project Information and Home | A new row with the number, the name, Active and the tab name. Home lists Meera Test as a link |
+| M6 | Tally > New client, `meera test`, Create | It says the client already has a tab. No new tab |
+| M7 | Tally > New client, `  Ravi   / Test [2]  `, Create | A new tab without `/ [ ]` in its name. The row keeps the name as typed, with single spaces |
+| M8 | Tally > New client, `Twice Test`, click Create twice quickly | Exactly one new tab |
+| M9 | In Meera Test's tab, add a payment in: date today, Project payment, Credit 1000, Current | Home's Current rises by 1,000 and Meera Test's Money left is 1,000 |
+
+## H. Home and its buttons
+
+Start: a fresh copy with Home added and the script in, reloaded, on a computer. The master has no money in it. "Current" and the
+rest are the balances at the top of Home. "Today" is the day of the test.
+
+| Step | Do | Expect |
+|---|---|---|
+| H1 | Tally > Set up buttons, allow the script, run it again | Large Add payment, New client, Open client, Entries and Monthly buttons, smaller ones for the other tabs, each with a name on hover. No tick box anywhere. Running Set up buttons once more leaves one of each |
+| H2 | Look at Home, press Entries, come back, press each other tab button | No gridlines. Every balance 0.00, "Every row is OK." Each button opens its tab |
+| H3 | Press New client, type `Test Client H`, Create | "Made the tab ..." and the tab is open behind the box. On Home the list shows Test Client H, underlined, Money left 0.00, Balance to come 0.00 |
+| H4 | New client `test client h` | It says the client already has a tab. No new tab |
+| H5 | New client `=1+1`, Create | The name in Project Information is the text `=1+1`, not 2. Delete that tab and row |
+| H6 | Press Add payment, press Save at once | Date is today. "Not saved. Choose Money in or Money out." Nothing in Entries |
+| H7 | In, 30000, Current, `Advance`, the client, Project payment, Save | "Saved in Entries row 2." The box empties, the date is today. Current 30,000.00, client line 30,000.00 and -30,000.00 |
+| H8 | Out, 9,000, Current, `=Ply + glue`, the client, Plywood, Charged to client 10000 | Row 3. The description is the text `=Ply + glue`. Current 21,000.00, money left 20,000.00, firm's own 1,000.00 |
+| H9 | Date 5-Dec-2026, Out, 150, Cash, `Tea`, no client, Category `Chai pani` | Row 4 dated 05-Dec-2026, no "needs a look". Cash -150.00, all accounts 20,850.00 |
+| H10 | Out, 4500, Current, `To savings`, To account Savings | Row 5. Current 16,500.00, Savings 4,500.00 |
+| H11 | Choose In | To account and Charged to client empty and grey out |
+| H12 | Out, amount `abc`, Cash, Save | "Not saved. Type the amount as a number above zero." The box keeps what was typed. No new row |
+| H13 | Out, 200, Cash, To account Cash | "Entries row 6 needs a look: Choose two different accounts." Home's status turns red |
+| H14 | Out, 10, Cash. Click Save twice quickly, and press Enter | Exactly one new row |
+| H15 | Out, 11, Cash. Turn the network off, Save, turn it on, Save | A message says to press Save again. Exactly one new row |
+| H16 | Press Open client, type part of a name, choose it | The list narrows; the client's tab opens and the box closes |
+| H17 | Project Information: press New client, `Test Client PI` | Its tab opens, and Home lists it with a link |
+| H18 | New client `Test Client Two`, click Create twice quickly | Exactly one new tab |

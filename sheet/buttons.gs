@@ -1,101 +1,292 @@
 /**
- * The tick boxes: a new client (Project Information or Home) and Save for a payment (Home).
- * onEdit and onOpen are simple triggers, so they ask for no permission. onEdit also runs from the phone app; whether onOpen
- * does is not known.
- * shortcut: Google stops a run after 30 seconds, without a word, if the sheet is still calculating (seen on a fresh copy). The
- * text beside the box says what to do; make the formulas lighter if clients meet this often.
- * The rest of the sheet is formulas and works without this script.
+ * The buttons on Home and the Tally menu: add a payment, a new client, open a client, open a tab.
+ * Goes in the sheet's script together with images.gs. Google asks each person once to allow it, and it runs only for people
+ * signed in, on a computer. The rest of the sheet is formulas and works without this script.
+ * shortcut: Google stops a run after 30 seconds if the sheet is still calculating (seen on a fresh copy). The box says to
+ * press again; make the formulas lighter if clients meet this often.
+ *
+ * @OnlyCurrentDoc
  */
-const INFO = 'Project Information', TEMPLATE = 'Client template', HOME = 'Home', HEAD = 8;
+const INFO = 'Project Information', TEMPLATE = 'Client template', HOME = 'Home', ENTRIES = 'Entries', HEAD = 8;
 const TYPED = [0, 1, 2, 3, 4, 7, 10, 18]; // the columns people fill in: number, name, status, tab, three quotes, notes
-// done: the run before this one has already done what a second press asks for. first: the answer's text in a new sheet
-const made = cell => (sheet, said) => said.startsWith('Made the tab') && sheet.getRange(cell).getValue() === '';
-const saved = (sheet, said) => /^(Saved in|Entries row)/.test(said) && sheet.getRange('B18:B25').getValues().every(r => r[0] === '');
-const BOXES = [
-  { tab: INFO, box: 'C3', answer: 'D3', wait: 'Making the tab...', fail: 'No tab was made. ', done: made('B3'), run: (book, sheet) => newClient(book, sheet.getRange('B3')) },
-  { tab: HOME, box: 'B30', answer: 'C30', wait: 'Making the tab...', fail: 'No tab was made. ', done: made('B29'), run: (book, sheet) => newClient(book, sheet.getRange('B29')),
-    first: 'No tab in a minute? Tap the box again.' },
-  { tab: HOME, box: 'B26', answer: 'C26', wait: 'Saving...', fail: 'Not saved. ', done: saved, run: savePayment, first: 'Tick the box to save.' },
-];
-
-function onEdit(e) {
-  const sheet = e.range.getSheet(), name = sheet.getName();
-  // a tab name typed by hand (column D) gets its link at once
-  if (name === INFO && e.range.getColumn() <= 4 && e.range.getLastColumn() >= 4 && e.range.getLastRow() > HEAD) linkTabs(e.source);
-  BOXES.filter(b => b.tab === name).forEach(b => tick(e.source, sheet, b, e.range.getA1Notation() === b.box));
-}
-
-function tick(book, sheet, b, pressed) {
-  const box = sheet.getRange(b.box), answer = sheet.getRange(b.answer);
-  // an edit of the box is a press, even if a second tap has unticked it already. After any other edit the box counts:
-  // Google can skip the run for a tick that follows typing quickly
-  if (!pressed && box.getValue() !== true) return;
-  try {
-    LockService.getDocumentLock().waitLock(15000); // one at a time, so two ticks cannot get the same number or row
-    if (!pressed && box.getValue() !== true) return; // the run before this one has done it
-    box.setValue(false);
-    const before = String(answer.getValue());
-    if (b.done(sheet, before)) return;
-    if (!before.startsWith('Saving in')) answer.setValue(b.wait); // that text is savePayment's note of a stopped run
-    SpreadsheetApp.flush();
-    answer.setValue(b.run(book, sheet, answer));
-    SpreadsheetApp.flush();
-  } catch (error) {
-    const said = String(answer.getValue());
-    if (said.startsWith('Saved in')) return; // only reading the Check failed
-    answer.setValue(said.startsWith('Saving in') ? said.split(' Error:')[0] + ' Error: ' + error.message : b.fail + error.message);
-  }
-}
-
-/** Writes the form on Home into the next free row of Entries, then empties the form. */
-function savePayment(book, home, answer) {
-  const cells = home.getRange('B17:B25'), formulas = cells.getFormulas();
-  // words starting with = or + turn into a formula on Home, so take a description or category as it was typed
-  const form = cells.getValues().map(([v], i) => ((i === 4 || i === 6) && formulas[i][0] ? formulas[i][0].replace(/^=(?=[+-])/, '') : typeof v === 'string' ? v.trim() : v));
-  const [date, way, amount, account, what, client, category, into, charged] = form;
-  const out = way === 'Money out';
-  const row = [date, what, client, category, out ? '' : amount, out ? amount : '', account, into, charged];
-  const entries = book.getSheetByName('Entries');
-  const used = entries.getRange(1, 1, entries.getMaxRows(), 9).getValues();
-
-  // a run that was stopped left its row number. If that row holds this form, it is saved already
-  const stopped = /^Saving in Entries row (\d+)/.exec(String(answer.getValue()));
-  let n = stopped ? Number(stopped[1]) : 0;
-  const same = (a, b) => (a instanceof Date ? b instanceof Date && a.getTime() === b.getTime() : String(a) === String(b));
-  const written = n && used[n - 1] && used[n - 1].some(v => v !== '');
-  // or the run got as far as emptying the amount
-  if (!(written && (amount === '' || row.every((v, i) => same(v, used[n - 1][i]))))) {
-    if (!(date instanceof Date)) return 'Not saved. Enter a real date, such as 5-Dec-2026.';
-    if (way !== 'Money in' && !out) return 'Not saved. Choose Money in or Money out.';
-    if (typeof amount !== 'number' || !(amount > 0)) return 'Not saved. Type the amount as a number above zero.';
-    if (!['Current', 'Savings', 'Cash'].includes(account)) return 'Not saved. Choose the account.';
-    if (into !== '' && !out) return 'Not saved. To account is only for Money out.';
-    n = used.reduce((last, r, i) => (r.some(v => v !== '') ? i + 1 : last), 1) + 1;
-    if (n > used.length) return 'Not saved. Entries is full. Add rows at the bottom of it first.';
-    home.getRange('B17').setValue(date); // not =TODAY(), so a retry on another day still finds the row
-    answer.setValue('Saving in Entries row ' + n + '. If this stays, tick Save again.');
-    SpreadsheetApp.flush();
-    // the apostrophe keeps text as text: never a formula, a date or a number
-    entries.getRange(n, 1, 1, 9).setValues([row.map(v => (typeof v === 'string' && v !== '' ? "'" + v : v))]);
-  }
-  home.getRange('B19:C19').clearContent(); // the amount first: without it another tick saves nothing
-  home.getRange('B18:C25').clearContent();
-  home.getRange('B17').setFormula('=TODAY()');
-  answer.setValue('Saved in Entries row ' + n + '.');
-  SpreadsheetApp.flush();
-  const check = String(entries.getRange(n, 10).getValue());
-  return check.startsWith('OK') ? 'Saved in Entries row ' + n + '.' : 'Entries row ' + n + ' needs a look: ' + check;
-}
+const ACCOUNTS = ['Current', 'Savings', 'Cash'];
+// the note of the last save is kept per person, so that someone else's save cannot replace it
+const MARK = 'Tally button'; // the start of a button's description, so that set up removes only its own
 
 function onOpen(e) {
+  const menu = SpreadsheetApp.getUi().createMenu('Tally');
+  IMAGES.forEach(b => menu.addItem(b.label, b.run));
+  menu.addItem('Home', 'goHome').addSeparator().addItem('Set up buttons', 'setupButtons').addToUi();
   linkTabs(e.source);
-  const home = e.source.getSheetByName(HOME);
-  if (!home) return;
-  BOXES.filter(b => b.first).forEach(b => {
-    const answer = home.getRange(b.answer), said = String(answer.getValue());
-    if (said !== b.first && !said.startsWith('Saving in')) answer.setValue(b.first);
-  });
 }
+
+function onEdit(e) {
+  const sheet = e.range.getSheet();
+  // a tab name typed by hand (column D) gets its link at once
+  if (sheet.getName() === INFO && e.range.getColumn() <= 4 && e.range.getLastColumn() >= 4 && e.range.getLastRow() > HEAD) linkTabs(e.source);
+}
+
+/** Puts the buttons on Home and on Project Information. Safe to run again. */
+function setupButtons() {
+  const book = SpreadsheetApp.getActive(), home = book.getSheetByName(HOME), info = book.getSheetByName(INFO);
+  if (!home || !info) return SpreadsheetApp.getUi().alert('The tab ' + (home ? INFO : HOME) + ' is missing, so no buttons were added.');
+  [home, info].forEach(s => s.getImages().filter(i => i.getAltTextDescription().startsWith(MARK)).forEach(i => i.remove()));
+  IMAGES.forEach(b => button(home, b, b.column, b.row, b.width, b.height));
+  // the tick box that used to make a client's tab
+  if (String(info.getRange('A3').getValue()).trim().toLowerCase() === 'new client') info.getRange('A3:D3').clearDataValidations().clear();
+  info.setRowHeight(3, 44);
+  button(info, IMAGES.find(b => b.run === 'showNewClient'), 1, 3, 150, 35);
+  linkTabs(book);
+  home.activate();
+}
+
+function button(sheet, b, column, row, width, height) {
+  const blob = Utilities.newBlob(Utilities.base64Decode(b.png), 'image/png', b.run + '.png');
+  sheet.insertImage(blob, column, row, 0, 4).setAltTextTitle(b.label).setAltTextDescription(MARK + ': ' + b.label)
+    .setWidth(width).setHeight(height).assignScript(b.run);
+}
+
+function go(name) {
+  const sheet = SpreadsheetApp.getActive().getSheetByName(name);
+  if (sheet) sheet.activate();
+  else SpreadsheetApp.getUi().alert('The tab ' + name + ' is missing. File > Version history can bring it back.');
+}
+function goHome() { go(HOME); }
+function goEntries() { go(ENTRIES); }
+function goMonthly() { go('Monthly'); }
+function goCurrent() { go('Current'); }
+function goSavings() { go('Savings'); }
+function goCash() { go('Cash'); }
+function goProjects() { go(INFO); }
+function goRealBalance() { go('Real balance'); }
+function goCategories() { go('Categories'); }
+function goHelp() { go('Help'); }
+
+// ---- the boxes that open over the sheet. Nothing from the sheet is put into their HTML; it arrives as data afterwards
+
+const STYLE = `<base target="_top"><style>
+body { font: 14px/1.4 Arial, sans-serif; color: #1f2933; margin: 0; padding: 4px 4px 0 }
+form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px }
+label, fieldset { display: block; margin: 0; padding: 0; border: 0; color: #52606d }
+input, select { box-sizing: border-box; width: 100%; margin-top: 3px; padding: 8px; font: inherit; color: #1f2933; border: 1px solid #9aa5b1; border-radius: 6px; background: #fff }
+input:disabled, select:disabled { background: #eef0f2 }
+input[type=radio] { width: auto; margin: 0 6px 0 0 }
+fieldset label { display: inline-block; margin: 10px 14px 0 0; color: #1f2933 }
+.wide { grid-column: 1 / -1 }
+button { padding: 10px 20px; font: inherit; font-weight: bold; border: 0; border-radius: 6px; background: #1f5f68; color: #fff; cursor: pointer }
+button:disabled { opacity: .5; cursor: default }
+#say { min-height: 40px; margin: 10px 0 0 }
+.ok { color: #1e6b30 } .bad { color: #a11d1d }
+#list button { display: block; width: 100%; margin-top: 6px; text-align: left; font-weight: normal; background: #eceff1; color: #1f2933 }
+</style>`;
+
+const COMMON = `
+const $ = id => document.getElementById(id);
+function say(text, ok) { $('say').textContent = text; $('say').className = ok ? 'ok' : 'bad'; }
+function call(name, value, done, failed) {
+  google.script.run.withSuccessHandler(done).withFailureHandler(error => failed(error.message))[name](value);
+}
+function options(select, items) { items.forEach(item => select.add(new Option(item, item))); }
+`;
+
+const PAYMENT_HTML = `<form id="form">
+<label>Date<input type="date" id="date" required></label>
+<fieldset><legend>Money</legend><label><input type="radio" name="way" value="Money in">In</label><label><input type="radio" name="way" value="Money out">Out</label></fieldset>
+<label>Amount<input id="amount" inputmode="decimal" autocomplete="off"></label>
+<label>Account<select id="account"><option value="">Choose</option></select></label>
+<label class="wide">Description<input id="what" autocomplete="off"></label>
+<label>Client<select id="client"><option value="">None (office or personal)</option></select></label>
+<label>Category (your own word is fine)<input id="category" list="categories" autocomplete="off"><datalist id="categories"></datalist></label>
+<label>To account (only to move money)<select id="into"><option value="">None</option></select></label>
+<label>Charged to client (only if different)<input id="charged" inputmode="decimal" autocomplete="off"></label>
+<div class="wide"><button id="save" disabled>Save</button></div>
+</form><p id="say" role="status">Loading...</p>`;
+
+const PAYMENT_JS = `
+const FIELDS = ['date', 'amount', 'account', 'what', 'client', 'category', 'into', 'charged'];
+let id, today, busy = false;
+const fresh = () => Date.now() + '-' + Math.random();
+const way = () => (document.querySelector('[name=way]:checked') || {}).value || '';
+function outOnly() {
+  ['into', 'charged'].forEach(f => { $(f).disabled = way() === 'Money in'; if ($(f).disabled) $(f).value = ''; });
+}
+function failed(message) {
+  busy = false; $('save').disabled = false;
+  say('Something went wrong: ' + message + ' Press Save again. It will not be written twice.');
+}
+$('form').onchange = outOnly;
+$('form').onsubmit = event => {
+  event.preventDefault();
+  if (busy) return;
+  busy = true; $('save').disabled = true; say('Saving...', true);
+  const form = { id: id, way: way() };
+  FIELDS.forEach(f => form[f] = $(f).value);
+  call('savePayment', form, answer => {
+    busy = false; $('save').disabled = false;
+    say(answer.message, answer.ok);
+    if (!answer.saved) return;
+    $('form').reset(); $('date').value = today; outOnly(); id = fresh();
+  }, failed);
+};
+call('paymentChoices', null, data => {
+  today = data.today;
+  options($('account'), data.accounts); options($('into'), data.accounts); options($('client'), data.clients);
+  data.categories.forEach(c => $('categories').appendChild(new Option(c, c)));
+  const last = data.unfinished;
+  id = last ? last.id : fresh();
+  $('date').value = today;
+  if (last) {
+    FIELDS.forEach(f => $(f).value = last[f]);
+    document.querySelectorAll('[name=way]').forEach(r => r.checked = r.value === last.way);
+    outOnly();
+  }
+  $('save').disabled = false;
+  say(last ? 'The last save did not finish. It is filled in here again: press Save. It will not be written twice.' : '', !last);
+}, message => say('Could not open the form: ' + message + ' Close this box and try again.'));
+`;
+
+const CLIENT_HTML = `<form id="form"><label class="wide">Client's name<input id="name" autocomplete="off" autofocus></label>
+<div class="wide"><button id="create">Create</button></div></form><p id="say" role="status"></p>`;
+
+const CLIENT_JS = `
+let busy = false;
+$('form').onsubmit = event => {
+  event.preventDefault();
+  if (busy) return;
+  busy = true; $('create').disabled = true; say('Making the tab...', true);
+  const done = () => { busy = false; $('create').disabled = false; };
+  call('createClient', $('name').value, answer => {
+    done(); say(answer.message, answer.made);
+    if (answer.made) $('name').value = '';
+  }, message => { done(); say('No tab was made. ' + message); });
+};
+`;
+
+const OPEN_HTML = `<label>Search<input id="search" autocomplete="off" autofocus></label><div id="list"></div><p id="say" role="status">Loading...</p>`;
+
+const OPEN_JS = `
+let clients = [];
+function show() {
+  const want = $('search').value.trim().toLowerCase();
+  const found = clients.filter(c => c.label.toLowerCase().includes(want));
+  $('list').textContent = '';
+  found.forEach(c => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = c.label;
+    b.onclick = () => call('openClient', c.tab, () => google.script.host.close(), say);
+    $('list').appendChild(b);
+  });
+  say(found.length ? '' : 'No client found.', true);
+}
+$('search').oninput = show;
+$('search').onkeydown = event => { const first = $('list').firstChild; if (event.key === 'Enter' && first) first.click(); };
+call('clientTabs', null, data => { clients = data; show(); }, say);
+`;
+
+function dialog(title, html, script, height) {
+  const page = HtmlService.createHtmlOutput(STYLE + html + '<script>' + COMMON + script + '</script>').setWidth(480).setHeight(height);
+  SpreadsheetApp.getUi().showModalDialog(page, title);
+}
+function showAddPayment() { dialog('Add payment', PAYMENT_HTML, PAYMENT_JS, 470); }
+function showNewClient() { dialog('New client', CLIENT_HTML, CLIENT_JS, 190); }
+function showOpenClient() { dialog('Open client', OPEN_HTML, OPEN_JS, 420); }
+
+// ---- what the boxes ask for
+
+/** The list Entries offers in a column, so that the form and the sheet cannot drift apart. */
+function choices(entries, column) {
+  const rule = entries.getRange(column + '2').getDataValidation();
+  const list = rule && rule.getCriteriaValues()[0];
+  return list && list.getValues ? list.getValues().map(r => String(r[0])).filter(v => v !== '') : [];
+}
+
+function paymentChoices() {
+  const book = SpreadsheetApp.getActive(), entries = book.getSheetByName(ENTRIES);
+  const last = JSON.parse(PropertiesService.getUserProperties().getProperty('payment') || 'null');
+  return {
+    today: Utilities.formatDate(new Date(), book.getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
+    accounts: ACCOUNTS, clients: choices(entries, 'C'), categories: choices(entries, 'D'),
+    unfinished: last && !last.done ? last.form : null,
+  };
+}
+
+/** Writes the form into the next free row of Entries. saved: the row is there, ok: and its Check is in order. */
+function savePayment(form) {
+  const book = SpreadsheetApp.getActive(), entries = book.getSheetByName(ENTRIES), zone = book.getSpreadsheetTimeZone();
+  const no = why => ({ saved: false, ok: false, message: 'Not saved. ' + why });
+  const word = v => String(v == null ? '' : v).trim();
+  // a comma only where lakhs or thousands have one, so that "1,5" is not read as 15
+  const amount = v => { const s = word(v); return s === '' ? '' : /^(\d*\.?\d+|\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?)$/.test(s) ? Number(s.replace(/,/g, '')) : NaN; };
+  LockService.getDocumentLock().waitLock(15000); // one at a time, so two saves cannot get the same row
+
+  const day = word(form.date);
+  const date = /^20\d\d-\d\d-\d\d$/.test(day) ? Utilities.parseDate(day, zone, 'yyyy-MM-dd') : null;
+  if (!date || Utilities.formatDate(date, zone, 'yyyy-MM-dd') !== day) return no('Enter a real date.');
+  const way = word(form.way), out = way === 'Money out';
+  if (way !== 'Money in' && !out) return no('Choose Money in or Money out.');
+  const sum = amount(form.amount), charged = amount(form.charged);
+  if (!(sum > 0)) return no('Type the amount as a number above zero.');
+  if (Number.isNaN(charged)) return no('Type Charged to client as a plain number.');
+  const account = word(form.account), into = word(form.into), client = word(form.client);
+  if (!ACCOUNTS.includes(account)) return no('Choose the account.');
+  if (into !== '' && !ACCOUNTS.includes(into)) return no('Choose To account from the list.');
+  if (into !== '' && !out) return no('To account is only for Money out.');
+  if (client !== '' && !choices(entries, 'C').includes(client)) return no('Choose the client from the list.');
+  const row = [date, word(form.what), client, word(form.category), out ? '' : sum, out ? sum : '', account, into, charged];
+
+  const used = entries.getRange(1, 1, entries.getMaxRows(), 9).getValues();
+  const props = PropertiesService.getUserProperties();
+  const last = JSON.parse(props.getProperty('payment') || 'null');
+  const key = r => JSON.stringify(r.map(String));
+  const held = last && used[last.row - 1] ? key(used[last.row - 1]) : '';
+  // the same press again, or a run that was stopped: if its row holds this form, it is saved already
+  let n = last && (last.id === form.id || !last.done) && held === key(row) ? last.row : 0;
+  // the same box, changed after a save whose answer never arrived: a second row would pay it twice
+  if (!n && last && last.id === form.id && held === last.key) {
+    props.setProperty('payment', JSON.stringify({ ...last, done: true }));
+    return no('This box already saved Entries row ' + last.row + ', before you changed it. Correct that row in Entries, or close this box and open it again for another payment.');
+  }
+  if (!n) {
+    n = used.reduce((end, r, i) => (r.some(v => v !== '') ? i + 1 : end), 1) + 1;
+    if (n > used.length) return no('Entries is full. Add rows at the bottom of it first.');
+    props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: false, form: form, key: key(row) })); // before the write
+    // the apostrophe keeps text as text: never a formula, a date or a number
+    entries.getRange(n, 1, 1, 9).setValues([row.map(v => (typeof v === 'string' && v !== '' ? "'" + v : v))]);
+    SpreadsheetApp.flush();
+  }
+  props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: true, key: key(row) }));
+
+  let check = 'OK';
+  try {
+    check = String(entries.getRange(n, 10).getValue());
+  } catch (error) {
+    console.warn(error); // the row is saved; only reading its Check failed
+  }
+  const ok = check.startsWith('OK');
+  return { saved: true, ok: ok, message: ok ? 'Saved in Entries row ' + n + '.' : 'Entries row ' + n + ' needs a look: ' + check };
+}
+
+function createClient(name) {
+  LockService.getDocumentLock().waitLock(15000); // one at a time, so two cannot get the same number
+  const message = newClient(SpreadsheetApp.getActive(), name);
+  return { made: message.startsWith('Made the tab'), message: message };
+}
+
+/** The clients that have a tab. */
+function clientTabs() {
+  const book = SpreadsheetApp.getActive(), info = book.getSheetByName(INFO);
+  return info.getRange(HEAD + 1, 1, info.getMaxRows() - HEAD, 4).getValues()
+    .map(r => r.map(v => String(v).trim()))
+    .filter(r => r[3] && book.getSheetByName(r[3]))
+    .map(r => ({ label: (r[0] + ' ' + r[1]).trim(), tab: r[3] }));
+}
+
+function openClient(tab) {
+  if (!clientTabs().some(c => c.tab === tab)) throw new Error('That tab is no longer there.');
+  SpreadsheetApp.getActive().getSheetByName(tab).activate();
+}
+
+// ----
 
 /** Puts each client tab's id beside its project, so that Home can link to it. Writes only when something changed. */
 function linkTabs(book) {
@@ -118,8 +309,8 @@ function linkTabs(book) {
 
 function newClient(book, typed) {
   const info = book.getSheetByName(INFO);
-  const name = String(typed.getValue()).trim().replace(/\s+/g, ' ');
-  if (!name) return 'Type the name in the yellow cell first, then tick the box.';
+  const name = String(typed).trim().replace(/\s+/g, ' ');
+  if (!name) return 'Type the name first.';
   const template = book.getSheetByName(TEMPLATE);
   if (!template) return 'The tab ' + TEMPLATE + ' is missing. File > Version history can bring it back.';
 
@@ -138,20 +329,27 @@ function newClient(book, typed) {
   let tab = wanted;
   for (let i = 2; book.getSheetByName(tab); i++) tab = wanted + ' ' + i;
 
+  // The order matters: after a write, a read, a new warning or even a write after flush() waits about 8 s while the
+  // sheet recalculates. So read everything, add the warning, then make all the writes and flush once.
+  const choices = template.getRange('B3').getDataValidation();
+  const typedIn = typedCells(template);
+  const idColumn = info.getRange(HEAD, 1, 1, info.getMaxColumns()).getValues()[0].indexOf('Tab id') + 1; // hidden
+
   const copy = book.insertSheet(tab, template.getIndex() - 1, { template: template });
+  protect(copy, typedIn);
   try {
-    const project = copy.getRange('B3'), choices = project.getDataValidation();
-    project.clearDataValidations().setValue(number + ' ' + name).setDataValidation(choices); // the list has this client only later
-    info.getRange(HEAD + 1 + at, 1, 1, 2).setValues([[number, name]]);
-    if (!info.getRange(HEAD + 1 + at, 3).getValue()) info.getRange(HEAD + 1 + at, 3).setValue('Active');
-    info.getRange(HEAD + 1 + at, 4).setValue(tab); // last: this is what links the tab
+    // the list in B3 has this client only later
+    copy.getRange('B3').clearDataValidations().setValue(number + ' ' + name).setDataValidation(choices);
+    info.getRange(HEAD + 1 + at, 1, 1, 2).setValues([[number, "'" + name]]); // the apostrophe: a name is never a formula
+    if (!rows[at][2]) info.getRange(HEAD + 1 + at, 3).setValue('Active');
+    info.getRange(HEAD + 1 + at, 4).setValue(tab); // this is what links the tab
+    if (idColumn) info.getRange(HEAD + 1 + at, idColumn).setValue(copy.getSheetId()); // Home links to it
+    SpreadsheetApp.flush(); // a write that fails does so here, where the tab can still be taken back
   } catch (error) {
     book.deleteSheet(copy);
+    info.getRange(HEAD + 1 + at, 4).clearContent(); // it was empty, and a name with no tab would block trying again
     throw error;
   }
-  typed.clearContent();
-  protect(template, copy);
-  linkTabs(book);
   return 'Made the tab ' + tab + '. Its quotes go in row ' + (HEAD + 1 + at) + '.';
 }
 
@@ -165,13 +363,21 @@ function nextNumber(used) {
   return best.letters + String(Number(best.digits) + 1).padStart(best.digits.length, '0');
 }
 
-/** The warning before typing over a formula is not copied with a tab. The tab works without it. */
-function protect(template, copy) {
+/** The cells people type in, by the template's warning before typing over a formula. Nothing: the tab works without it. */
+function typedCells(template) {
   try {
     const from = template.getProtections(SpreadsheetApp.ProtectionType.SHEET)[0];
-    if (!from) return;
-    const typed = from.getUnprotectedRanges().map(r => copy.getRange(r.getA1Notation()));
-    copy.protect().setWarningOnly(true).setUnprotectedRanges(typed);
+    return from && from.getUnprotectedRanges().map(r => r.getA1Notation());
+  } catch (error) {
+    console.warn(error);
+  }
+}
+
+/** That warning is not copied with a tab. */
+function protect(copy, cells) {
+  if (!cells) return;
+  try {
+    copy.protect().setWarningOnly(true).setUnprotectedRanges(cells.map(a => copy.getRange(a)));
   } catch (error) {
     console.warn(error);
   }

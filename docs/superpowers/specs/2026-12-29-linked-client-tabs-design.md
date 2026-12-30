@@ -18,13 +18,13 @@ about three in four project rows are typed again in an account.
 - A payment is typed once. Typing it in both places by mistake is pointed out.
 - An account shows what was really paid. A project shows what the client was charged. The difference is the margin.
 
-Not included: scripts (except the one for the tick boxes, below), forms, a separate borrowing page, supplier quotes.
+Not included: scripts (except the one for the buttons, below), a separate borrowing page, supplier quotes.
 
 ## Tabs
 
 | Tab | Typed or automatic |
 |---|---|
-| Home | First tab, for a phone. Balances, links, a form for one payment, a new client, and one line per client. |
+| Home | First tab. Balances, buttons, and one line per client. |
 | Entries | Typed on the left. Rows from the client tabs appear on the right. |
 | One tab per client | Typed: labour and execution on the left, material beside it. Rows typed in Entries appear in a third list. |
 | Current, Savings, Cash | Automatic. The client's columns, by date, with a running balance. |
@@ -37,11 +37,18 @@ Project Information replaces Projects, Projects overview, Project page, Project 
 
 ## Home
 
-A sheet cannot have real buttons on a phone, so the buttons are link cells and tick boxes. A payment typed here is written to the
-next free row of Entries by the script, so it is still typed once and lives in one place. Missing date, direction, amount or account
-keeps the form as typed. A run stopped halfway leaves the row number beside the box and the date fixed in the form, and the next
-tick finds that row instead of writing it again. A double tap saves once. Each client's tab id is kept in a hidden column of Project Information (U) for the link. Without the script, the
-balances and links still work.
+Changed from link cells and tick boxes for a phone: the client uses a computer only and asked for a screen like an app's.
+Gridlines are hidden; three large cards show Current, Savings and Cash, then the other totals, the buttons and the clients.
+Buttons are pictures over the grid with a script assigned, kept inside the script, so nothing is hosted or paid for. Google
+does not run them in the phone app, and asks each person once to allow the script (this spreadsheet only). A `Tally` menu
+has every action too.
+
+Add payment opens a box whose lists are the ones Entries has. It is written to the next free row of Entries, so it is still
+typed once and lives in one place. Missing date, direction, amount or account keeps the box as typed. The script notes the row
+before writing it, so a double press or a run stopped halfway finds that row instead of writing it again, and the next opening
+of the box brings the unfinished payment back with its date. New client asks for a name. Open client searches the clients that
+have a tab. Each client tab's id is kept in a hidden column of Project Information (U) for the links in the list. Without the
+script, the balances and those links still work.
 
 ## A client tab
 
@@ -58,7 +65,7 @@ Then money left for this client, and margin so far. Both include rows typed in E
 - A payment shared by two clients is one row in each tab, with each client's share.
 - A list's running balance covers that list only. The figure at the top covers everything.
 
-**New client:** type the name at the top of Project Information and tick the box beside it. A small script gives the client
+**New client:** press New client on Home or Project Information and type the name. The script gives the client
 the next number, copies the Client template tab and links it. The money never depends on the script: without it, duplicate
 the template, choose the project, and write the tab's name in Project Information.
 

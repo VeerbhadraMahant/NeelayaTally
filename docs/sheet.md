@@ -1,7 +1,8 @@
 # The sheet-only version
 
 A Google Sheet that keeps the accounts with formulas: no app, nothing to host, no cost.
-One small script makes a new client's tab and saves a payment from the Home tab when a box is ticked. Everything else works without it.
+A small script puts buttons on the Home tab that add a payment, make a new client's tab and open a tab. The formulas work without it.
+The buttons are for a computer: they do not work in the Sheets phone app, and only someone signed in to Google can use them.
 The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
 sheet designs. The sheet itself is never committed here.
 
@@ -12,15 +13,21 @@ sheet designs. The sheet itself is never committed here.
 3. Send the changes that an upload cannot carry, through the Sheets API's `batchUpdate`. `python sheet/build.py finish ids.json`
    prints them. `ids.json` lists every tab with its id (the number after `gid=` in its address) and the rows it has now:
    `{"Entries": [123, 1000], "Current": [456, 1000], ...}`, with `Workings` and `Lists` included.
-4. Extensions > Apps Script: replace what is there with `sheet/buttons.gs` and save. It asks for no permission. A copy of the
-   sheet keeps the script; a new upload does not.
-   The first tab, Home, is added the same way after the script is in: `python sheet/build.py home ids.json` prints its changes.
-   It needs only the ids from step 3, so it also works on a sheet already in use (once; it stops if Home is there). There,
-   first check that column U of Project Information is empty: Home takes it for the tab ids, under the heading `Tab id` in row 8. Then reload
-   the sheet, so that the script fills in the links to the client tabs. A sheet in use also needs the new script, and keeps its old Help text.
+4. Extensions > Apps Script: replace what is in `Code.gs` with `sheet/buttons.gs`, add a second script file named `images`
+   with `sheet/images.gs`, and save. A copy of the sheet keeps the script; a new upload does not.
+   Then add the first tab, Home: `python sheet/build.py home ids.json` prints its changes, sent the same way as step 3. It needs
+   only the ids from step 3, so it also works on a sheet already in use. If that sheet has a Home tab, list it in `ids.json`
+   too: it is replaced (finish any save that is waiting on it first; what is typed in its boxes is lost), and no other tab's
+   data is touched. Home takes column U of Project Information for the tab ids, under the heading `Tab id` in row 8, so on a
+   sheet that never had Home check that the column is empty. A sheet in use keeps its old Help text.
+   Reload the sheet. A `Tally` menu appears beside Help; choose Tally > Set up buttons. It puts the buttons on Home and a
+   New client button on Project Information (where the old tick box was). It can be run again at any time.
+   **Google permission:** the first time each person uses the menu or a button, Google asks them to allow the script to work
+   with this spreadsheet and to show boxes over it. They choose their account and Allow, then press again. If Google says the
+   app is not verified, it is this sheet's own script: Advanced, then continue. This cannot be skipped. A browser signed in
+   to several Google accounts at once can stop the boxes from loading; use a window with one account.
 5. File > Settings > Locale > India shows every amount with lakh commas. The API refuses that locale, so it is done by hand.
-6. Real balance: type the opening balance and date of each account. Then add the clients: type a name in
-   Project Information B3 and tick the box beside it.
+6. Real balance: type the opening balance and date of each account. Then add the clients with the New client button.
 
 ## Check it
 
@@ -30,7 +37,11 @@ the top of the Test tab must be 0. After any change to `sheet/`, do this for all
 1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries) and 4 (10,505 rows). Case 4 needs a few seconds to
 calculate after the upload; read it again if it shows differences at first.
 
-[The hand-typed test cases](sheet-test-cases.md) cover what those copies cannot: the tick box, and typing the way the client does.
+`node sheet/check.mjs` runs the script's saving and new-client code against a stand-in for Google Sheets.
+[The hand-typed test cases](sheet-test-cases.md) cover what those cannot: the buttons, and typing the way the client does.
+
+The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUTTONS` in `build.py`, run
+`python sheet/build.py images` (needs `Pillow`), paste the new file into the script and run Set up buttons again.
 
 ## How it is put together
 

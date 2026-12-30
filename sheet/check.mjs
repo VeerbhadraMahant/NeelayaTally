@@ -1,0 +1,192 @@
+// Runs the buttons' server code against a small stand-in for Google Sheets: node sheet/check.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
+
+function Sheet(name, rows, cols) {
+  const data = Array.from({ length: rows }, () => Array(cols).fill(''));
+  const rules = {};
+  const images = [];
+  const sheet = {
+    name, data, rules, images, active: false,
+    getName: () => name, getMaxRows: () => data.length, getMaxColumns: () => cols, getIndex: () => 1, getSheetId: () => name.length,
+    activate: () => { sheet.active = true; }, setRowHeight: () => {}, getProtections: () => [],
+    getImages: () => [...images],
+    insertImage: (blob, column, row) => {
+      const image = { column, row };
+      const chain = key => value => { image[key] = value; return image; };
+      Object.assign(image, {
+        setAltTextTitle: chain('title'), setAltTextDescription: chain('about'), setWidth: chain('width'), setHeight: chain('height'),
+        assignScript: chain('script'), getAltTextDescription: () => image.about, remove: () => images.splice(images.indexOf(image), 1),
+      });
+      images.push(image);
+      return image;
+    },
+    getRange(a, b, h = 1, w = 1) {
+      if (typeof a === 'string') {
+        const [from, to = from] = a.split(':').map(s => [Number(s.slice(1)), s.charCodeAt(0) - 64]);
+        [a, b, h, w] = [from[0], from[1], to[0] - from[0] + 1, to[1] - from[1] + 1];
+      }
+      const each = write => { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) write(r, c); };
+      // as Sheets: an apostrophe keeps text as text and is not read back; a bare = would be a formula
+      const keep = v => {
+        assert.ok(!(typeof v === 'string' && v.startsWith('=')), 'typed text became a formula: ' + v);
+        return typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v;
+      };
+      const range = {
+        getValue: () => data[a - 1][b - 1],
+        getValues: () => Array.from({ length: h }, (_, r) => Array.from({ length: w }, (_, c) => data[a - 1 + r][b - 1 + c])),
+        setValue: v => { each((r, c) => { data[a - 1 + r][b - 1 + c] = keep(v); }); return range; },
+        setValues: v => { each((r, c) => { data[a - 1 + r][b - 1 + c] = keep(v[r][c]); }); return range; },
+        clear: () => { each((r, c) => { data[a - 1 + r][b - 1 + c] = ''; }); return range; },
+        clearContent: () => range.clear(),
+        getDataValidation: () => rules[`${a},${b}`] ?? null,
+        setDataValidation: () => range, clearDataValidations: () => range,
+      };
+      return range;
+    },
+  };
+  return sheet;
+}
+
+const list = items => ({ getCriteriaValues: () => [{ getValues: () => items.map(v => [v]) }] });
+const entries = Sheet('Entries', 8, 10);
+entries.data[0].splice(0, 3, 'Date', 'Description', 'Client');
+entries.data.forEach(r => { r[9] = 'OK'; }); // the Check formula
+entries.rules['2,3'] = list(['P01 Sample', '']);
+entries.rules['2,4'] = list(['Plywood']);
+const info = Sheet('Project Information', 14, 21);
+info.data[7][20] = 'Tab id';
+info.data[2][0] = 'New Client'; // as the master has it, with a capital C
+const sheets = [entries, info, Sheet('Home', 20, 7), Sheet('Client template', 20, 9)];
+const book = {
+  getSheetByName: n => sheets.find(s => s.name === n) ?? null,
+  getSpreadsheetTimeZone: () => 'UTC',
+  insertSheet: n => { const s = Sheet(n, 20, 9); sheets.push(s); return s; },
+  deleteSheet: s => sheets.splice(sheets.indexOf(s), 1),
+};
+const store = new Map();
+let stopAt = null, page = '';
+const google = {
+  SpreadsheetApp: {
+    getActive: () => book, ProtectionType: { SHEET: 1 },
+    flush: () => { if (stopAt === 'flush') { stopAt = null; throw new Error('stopped'); } },
+    getUi: () => ({ showModalDialog: () => {}, alert: m => assert.fail(m) }),
+  },
+  PropertiesService: { getUserProperties: () => ({ getProperty: k => store.get(k) ?? null, setProperty: (k, v) => store.set(k, v) }) },
+  LockService: { getDocumentLock: () => ({ waitLock: () => {} }) },
+  Utilities: {
+    parseDate: s => new Date(s + 'T00:00:00Z'), formatDate: d => d.toISOString().slice(0, 10),
+    base64Decode: s => Buffer.from(s, 'base64'), newBlob: bytes => bytes,
+  },
+  HtmlService: { createHtmlOutput: html => { page = html; const o = { setWidth: () => o, setHeight: () => o }; return o; } },
+};
+const names = ['savePayment', 'paymentChoices', 'createClient', 'clientTabs', 'openClient', 'setupButtons', 'showAddPayment', 'showNewClient', 'showOpenClient', 'IMAGES'];
+const run = new Function(...Object.keys(google), read('images.gs') + read('buttons.gs') + `\nreturn { ${names} };`)(...Object.values(google));
+
+const form = (more = {}) => ({ id: 'a', date: '2026-12-05', way: 'Money in', amount: '30,000', account: 'Current', what: 'Advance', client: 'P01 Sample', category: 'Design fee', into: '', charged: '', ...more });
+const filled = () => entries.data.filter(r => r.slice(0, 9).some(v => v !== '')).length - 1;
+
+// save, and the same press again
+assert.equal(run.savePayment(form()).message, 'Saved in Entries row 2.');
+assert.equal(entries.data[1][4], 30000);
+assert.deepEqual(run.savePayment(form()), { saved: true, ok: true, message: 'Saved in Entries row 2.' });
+assert.equal(filled(), 1);
+// the reply was lost and the box was changed before pressing Save again: not a second row
+assert.match(run.savePayment(form({ amount: '31,000' })).message, /already saved Entries row 2/);
+assert.equal(filled(), 1);
+// the same payment typed again on purpose is a new one
+run.savePayment(form({ id: 'b' }));
+assert.equal(filled(), 2);
+
+// a run stopped after the write: the form comes back, and saving it (same date) does not write it twice
+stopAt = 'flush';
+const out = form({ id: 'c', way: 'Money out', amount: '9000', what: '=Ply + glue', category: '+Plywood' });
+assert.throws(() => run.savePayment(out), /stopped/);
+assert.deepEqual(run.paymentChoices().unfinished, out);
+assert.equal(run.savePayment({ ...out, id: 'd' }).saved, true);
+assert.equal(filled(), 3);
+assert.equal(entries.data[3][1], '=Ply + glue');
+assert.equal(run.paymentChoices().unfinished, null);
+// stopped before the row was there: it is written
+store.set('payment', JSON.stringify({ id: 'e', row: 5, done: false, form: form({ id: 'e' }) }));
+run.savePayment(form({ id: 'e' }));
+assert.equal(filled(), 4);
+entries.data[5][9] = 'Choose two different accounts.';
+const look = run.savePayment(form({ id: 'f', way: 'Money out', account: 'Cash', into: 'Cash' }));
+assert.deepEqual([look.saved, look.ok, look.message], [true, false, 'Entries row 6 needs a look: Choose two different accounts.']);
+
+// lakh and thousand commas are read
+for (const [typed, number] of [['1,50,000', 150000], ['1,500,000.50', 1500000.5]]) {
+  const answer = run.savePayment(form({ id: typed, amount: typed }));
+  assert.equal(entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1][4], number);
+  entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1].fill('', 0, 9);
+}
+// bad input writes nothing
+for (const bad of [{ date: '' }, { date: '2026-02-31' }, { way: '' }, { amount: '' }, { amount: 'abc' }, { amount: '-5' }, { amount: '0' }, { amount: '1,5' }, { amount: '12,50' }, { date: '0026-12-05' },
+  { account: 'Other' }, { into: 'Savings' }, { into: 'x', way: 'Money out' }, { charged: 'x' }, { client: '=1+1' }]) {
+  const answer = run.savePayment(form({ id: 'z', ...bad }));
+  assert.ok(!answer.saved && answer.message.startsWith('Not saved.'), JSON.stringify(bad));
+}
+assert.equal(filled(), 5);
+run.savePayment(form({ id: 'g' }));
+run.savePayment(form({ id: 'h' }));
+assert.match(run.savePayment(form({ id: 'i' })).message, /Entries is full/);
+
+// new client, the same name again, and a name that looks like a formula
+assert.equal(run.createClient('  ').message, 'Type the name first.');
+assert.deepEqual(run.createClient('Test  Client'), { made: true, message: 'Made the tab P01 Test Client. Its quotes go in row 9.' });
+assert.equal(run.createClient('test client').made, false);
+assert.equal(run.createClient('=HYPERLINK("x")').made, true);
+assert.equal(info.data[9][1], '=HYPERLINK("x")');
+assert.equal(run.clientTabs().length, 2);
+assert.equal(run.clientTabs()[0].label, 'P01 Test Client');
+run.openClient('P01 Test Client');
+assert.ok(book.getSheetByName('P01 Test Client').active);
+assert.throws(() => run.openClient('Entries'));
+
+// a new client reads everything before it writes anything: a read after a write waits for the sheet to recalculate
+let wrote = false;
+const watch = (target, wrap) => new Proxy(target, { get: (t, key) => (typeof t[key] === 'function' ? wrap(key, t[key]) : t[key]) });
+const watchRange = range => watch(range, (key, fn) => (...args) => {
+  if (key.startsWith('get')) assert.ok(!wrote, 'read after write: ' + key);
+  else wrote = true;
+  const out = fn(...args);
+  return out === range ? watchRange(range) : out;
+});
+const real = sheets.map(s => [s, s.getRange]);
+const watched = s => { const getRange = s.getRange.bind(s); s.getRange = (...args) => watchRange(getRange(...args)); return s; };
+sheets.forEach(watched);
+const insert = book.insertSheet;
+book.insertSheet = n => { wrote = true; return watched(insert(n)); };
+assert.ok(run.createClient('Read First').made);
+const first = info.data.find(r => r[1] === 'Read First');
+assert.equal(first[20], book.getSheetByName(first[3]).getSheetId()); // linked
+real.forEach(([s, getRange]) => { s.getRange = getRange; });
+book.insertSheet = insert;
+
+// a write that fails takes back the tab and its name, so that the same name can be tried again
+stopAt = 'flush';
+assert.throws(() => run.createClient('Rolled Back'));
+assert.equal(info.data.find(r => r[1] === 'Rolled Back')[3], '');
+assert.ok(!sheets.some(s => s.name.includes('Rolled Back')));
+assert.ok(run.createClient('Rolled Back').made);
+
+// the buttons: set up twice gives one of each, and the old tick box goes
+run.setupButtons();
+run.setupButtons();
+const home = book.getSheetByName('Home');
+assert.equal(home.images.length, run.IMAGES.length);
+assert.ok(home.images.every(i => i.title && i.script));
+assert.equal(info.images.length, 1);
+assert.equal(info.data[2][0], '');
+
+// each box's page script is at least valid JavaScript, and every id it asks for is in the page
+for (const show of [run.showAddPayment, run.showNewClient, run.showOpenClient]) {
+  show();
+  const script = page.split('<script>')[1].split('</script>')[0];
+  new Function(script);
+  for (const [, id] of script.matchAll(/\$\('(\w+)'\)/g)) assert.ok(page.includes(`id="${id}"`), id);
+}
+console.log('All checks passed.');

@@ -3,12 +3,16 @@
     python sheet/build.py tally.xlsx               the clean master
     python sheet/build.py test.xlsx cases.json 0   the same with made-up rows and a Test tab (see cases.py)
     python sheet/build.py finish ids.json          the changes to send after uploading (docs/sheet.md says what ids.json holds)
-    python sheet/build.py home ids.json            the Home tab, for a sheet that does not have it yet
+    python sheet/build.py home ids.json            the Home tab; replaces one that ids.json lists
+    python sheet/build.py images                   rewrites sheet/images.gs, the buttons on Home (needs Pillow)
 
 Needs openpyxl. The formulas only work in Google Sheets.
 """
+import base64
 import datetime
+import io
 import json
+import os
 import sys
 from copy import copy
 from openpyxl import Workbook
@@ -46,6 +50,17 @@ INFO = 'Project Information'
 TEMPLATE = 'Client template'
 HOME, HOME_ID, TAB_ID = 'Home', 1700000001, 'U'  # TAB_ID: a hidden column of Project Information that buttons.gs fills
 HOME_CLIENTS = 100  # projects listed on Home
+HOME_HEAD = 17  # the heading row of that list
+# the buttons on Home: the function in buttons.gs, its words, column and row on Home, width, height, look
+BUTTONS = [
+    ('showAddPayment', 'Add payment', 2, 11, 240, 56, 'main'), ('showNewClient', 'New client', 4, 11, 240, 56, 'main'),
+    ('showOpenClient', 'Open client', 6, 11, 240, 56, 'main'),
+    ('goEntries', 'Entries', 2, 12, 240, 56, 'next'), ('goMonthly', 'Monthly', 4, 12, 240, 56, 'next'),
+    ('goCurrent', 'Current account', 2, 13, 240, 34, 'small'), ('goSavings', 'Savings account', 4, 13, 240, 34, 'small'),
+    ('goCash', 'Cash account', 6, 13, 240, 34, 'small'),
+    ('goProjects', INFO, 2, 14, 240, 34, 'small'), ('goRealBalance', 'Real balance', 4, 14, 240, 34, 'small'),
+    ('goCategories', 'Categories', 6, 14, 240, 34, 'small'), ('goHelp', 'Help', 2, 15, 240, 34, 'small')]
+LOOKS = {'main': ('1F5F68', 'FFFFFF', 19), 'next': ('D7E9EA', '143C42', 19), 'small': ('ECEFF1', '24333D', 14)}  # fill, words, size
 HEAD, INFO_HEAD, END = 15, 8, 1000  # the heading row of a client tab's lists, of Project Information, and the last row of both
 
 INK, PEACH, LINE, SOFT, TYPED = '000000', 'F9CB9C', 'D9D9D9', '666666', 'FFF9E8'
@@ -400,7 +415,6 @@ def info_tab(ws, w, side):
             'Real balance': "(3-COUNTIF('Real balance'!I2:I4,\"OK*\"))"}
     unpaid = f'COUNTIF({w("Tab check")},"{NO_ACCOUNT}")'
     ws['A1'] = 'Project Information'
-    ws['A3'], ws['D3'] = 'New client', 'Type the name in the yellow cell, then tick the box. If no tab opens in a minute, untick it and tick it again.'  # buttons.gs reads B3 and C3 and answers in D3
     checks = f'T{INFO_HEAD + 1}:T{END}'  # the Check column is far to the right, so the first problem is told at the top
     why = f'IFERROR(INDEX(FILTER({checks},{checks}<>"",LEFT({checks},2)<>"OK"),1),"")'
     ws['A2'] = (f'=IF({broken}>0,"Totals are wrong: something was typed over an automatic column. Undo it, or clear those cells below the heading.",'
@@ -552,17 +566,18 @@ def help_tab(ws):
         ws.append([line])
     ws.append([])
     ws.append(['Home'])
-    for line in ['The first tab shows the balances and the clients, and opens the other tabs: tap a button, then tap the link that appears.',
-                 'Add a payment: fill the yellow cells and tick Save. It goes into the next free row of Entries, and the answer says which.',
-                 'New client: type the name and tick the box. It does the same as the box in Project Information.']:
+    for line in ['The first tab shows the balances, the buttons and the clients. It works on a computer, signed in to Google, not in the phone app.',
+                 'The first time, Google asks you to allow the script. Allow it, then press the button again. The Tally menu at the top does the same as the buttons.',
+                 'Add payment: fill in the box that opens and press Save. It goes into the next free row of Entries, and the message says which.',
+                 'If saving stops with an error, press Save again. It is not written twice.',
+                 'Open client: type part of the name and choose it.']:
         ws.append([line])
     ws.append([])
     ws.append(['A new client'])
-    for line in [f'1. {INFO}: type the name in the yellow cell at the top and tick the box beside it. This works on a phone too.',
+    for line in ['Press New client on Home or on Project Information, type the name and press Create.',
                  'The client gets a number and a tab, linked to Entries, Current, Savings and Cash. Add the quotes when you know them.',
-                 'If no tab opens in a minute, untick the box and tick it again. This can happen while Google is still calculating, just after the sheet is opened.',
                  f'If the name is already in the list without a tab, that client gets one.',
-                 f'Without the tick box: duplicate the tab {TEMPLATE}, choose the project at its top, and write the tab\'s exact name in {INFO}.']:
+                 f'On a phone, or without the script: duplicate the tab {TEMPLATE}, choose the project at its top, and write the tab\'s exact name in {INFO}.']:
         ws.append([line])
     ws.append([])
     ws.append(['Paid from', 'Use it when', 'Made-up example'])
@@ -686,8 +701,6 @@ def style(tabs, W, clients):
     title(ws, 'A1')
     ws.sheet_view.showGridLines = False
     widths(ws, 17, 26, 17, 22, 17, *[16] * 13, 26, 52)
-    ws['A3'].font, ws['B3'].font, ws['B3'].fill, ws['C3'].fill, ws['D3'].font = bold, plain, fill(TYPED), fill(TYPED), soft
-    ws['B3'].border = ws['C3'].border = Border(*[thin] * 4)
     header(ws, 4, last=6)
     body(ws, [5], range(1, 7), {c: MONEY for c in range(1, 7)})
     for c in 'ABCDEF':
@@ -854,9 +867,8 @@ def finish(sheets, extra=()):
     for name in ACCOUNTS:
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, 8), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, 8)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
-    requests.append({'setDataValidation': {'range': area(INFO, 2, 3, 2, 3), 'rule': {'condition': {'type': 'BOOLEAN'}, 'strict': True}}})  # the tick box
     fixed = {HOME, 'Entries', INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
-    locked = [area('Entries', 0, 1), area('Entries', 1, None, 9), area(INFO, 0, 2), area(INFO, 2, 3, 0, 1), area(INFO, 3, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
+    locked = [area('Entries', 0, 1), area('Entries', 1, None, 9), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 18), (19, 20))),
               *(area(name) for name in (*ACCOUNTS, 'Help', 'Workings', 'Lists'))]
@@ -869,12 +881,14 @@ def finish(sheets, extra=()):
 
 
 def home(sheets):
-    """The requests that add the Home tab to a sheet whose tab ids are known. buttons.gs reads the cells B17:B30 by address."""
+    """The requests that add the Home tab to a sheet whose tab ids are known. An old Home that sheets lists is replaced.
+    The buttons are put on by buttons.gs (Tally > Set up buttons), in the rows that BUTTONS names."""
     rgb = lambda c: {k: round(int(c[i:i + 2], 16) / 255, 3) for k, i in (('red', 0), ('green', 2), ('blue', 4)) if c[i:i + 2] != '00'}
     values = {}  # (row, column): text or formula, for the rows above the list of clients
-    info, last = sheets[INFO][0], 33 + HOME_CLIENTS
-    requests = [{'addSheet': {'properties': {'sheetId': HOME_ID, 'title': HOME, 'index': 0, 'tabColorStyle': {'rgbColor': rgb('F6B26B')},
-                                             'gridProperties': {'rowCount': last, 'columnCount': 4, 'hideGridlines': True}}}}]
+    info, first, last = sheets[INFO][0], HOME_HEAD + 1, HOME_HEAD + HOME_CLIENTS
+    requests = [{'deleteSheet': {'sheetId': sheets[HOME][0]}}] if HOME in sheets else []
+    requests.append({'addSheet': {'properties': {'sheetId': HOME_ID, 'title': HOME, 'index': 0, 'tabColorStyle': {'rgbColor': rgb('1F5F68')},
+                                                 'gridProperties': {'rowCount': last, 'columnCount': 7, 'hideGridlines': True}}}})
 
     def area(a, b, c, d):  # rows and columns counted from 1, both ends included
         return dict(sheetId=HOME_ID, startRowIndex=a - 1, endRowIndex=b, startColumnIndex=c - 1, endColumnIndex=d)
@@ -902,90 +916,48 @@ def home(sheets):
     def join(a, b, c, d):
         requests.append({'mergeCells': {'range': area(a, b, c, d), 'mergeType': 'MERGE_ROWS'}})
 
-    def heading(r, title):
-        values[r, 1] = title
-        join(r, r, 1, 4), look(area(r, r, 1, 4), fill=PEACH, bold=True)
-
     money = ('NUMBER', MONEY)
     requests.append({'repeatCell': {'range': {'sheetId': HOME_ID}, 'fields': 'userEnteredFormat', 'cell': {'userEnteredFormat': {
-        'textFormat': {'fontFamily': 'Calibri', 'fontSize': 11, 'foregroundColor': rgb(INK)}, 'verticalAlignment': 'MIDDLE', 'wrapStrategy': 'WRAP'}}}})
-    join(1, 2, 1, 4)
-    values[1, 1], values[2, 1] = HOME, f"='{INFO}'!A2"
-    look(area(1, 1, 1, 4), font='Merriweather', size=14), look(area(2, 2, 1, 4), colour=SOFT)
+        'textFormat': {'fontFamily': 'Calibri', 'fontSize': 12, 'foregroundColor': rgb('1F2933')}, 'verticalAlignment': 'MIDDLE', 'wrapStrategy': 'WRAP'}}}})
+    join(2, 2, 2, 6), join(3, 3, 2, 6)
+    values[2, 2], values[3, 2] = 'Tally', f"='{INFO}'!A2"
+    look(area(2, 2, 2, 6), fontSize=24, bold=True), look(area(3, 3, 2, 6), fill='F4F6F7')
+    for c, label, source, colour in ((2, 'Current account (bank)', 'A', 'E3EEF6'), (4, 'Savings', 'B', 'E5F1E6'), (6, 'Cash', 'C', 'F8EEDC')):
+        values[5, c], values[6, c] = label, f"='{INFO}'!{source}5"
+        look(area(5, 6, c, c), fill=colour, align='CENTER')
+        look(area(6, 6, c, c), number=money, fontSize=28, bold=True)
+    for c, label, source in ((2, 'All accounts', 'D'), (4, 'Money left for all clients', 'E'), (6, "Firm's own money", 'F')):
+        values[8, c], values[9, c] = label, f"='{INFO}'!{source}5"
+        look(area(8, 9, c, c), align='CENTER')
+        look(area(8, 8, c, c), colour='52606D', fontSize=11), look(area(9, 9, c, c), number=money, fontSize=16, bold=True)
 
-    heading(3, 'Balances')
-    join(4, 9, 1, 2), join(4, 9, 3, 4)
-    for r, (label, col) in enumerate(zip([*ACCOUNTS, 'All accounts', 'Money left for all clients', "Firm's own money"], 'ABCDEF'), 4):
-        values[r, 1], values[r, 3] = label, f"='{INFO}'!{col}5"
-    look(area(4, 9, 1, 4), line=LINE), look(area(4, 9, 3, 4), number=money, bold=True)
-
-    heading(11, 'Open')
-    for i, name in enumerate(['Entries', *ACCOUNTS, INFO, 'Monthly', 'Real balance', 'Categories', 'Help']):
-        r, c = 12 + i // 4, 1 + i % 4
-        values[r, c] = f'=HYPERLINK("#gid={sheets[name][0]}","{name}")'
-    join(14, 14, 1, 4)  # Help has its row to itself
-    look(area(12, 14, 1, 4), fill=PEACH, line='FFFFFF', align='CENTER', bold=True, underline=False, colour=INK)
-
-    heading(16, 'Add a payment')
-    join(17, 25, 2, 3)
-    form = [('Date', 'Change it if older'), ('Money in or out', 'Pick one'), ('Amount', 'Numbers only'), ('Account', 'Pick one'),
-            ('Description', 'What it was for'), ('Client', 'Blank for office or personal'), ('Category', 'Your own word is fine'),
-            ('To account', 'Only to move money'), ('Charged to client', 'Only if different')]
-    for r, (label, hint) in enumerate(form, 17):
-        values[r, 1], values[r, 4] = label, hint
-    values[17, 2] = '=TODAY()'
-    look(area(17, 25, 4, 4), colour=SOFT, size=9)
-    look(area(17, 25, 2, 3), fill=TYPED, align='LEFT', line=LINE)
-    for r, number in ((17, ('DATE', 'dd-mmm-yyyy')), (19, money), (21, ('TEXT',)), (23, ('TEXT',)), (25, money)):
-        look(area(r, r, 2, 3), number=number)
-
-    heading(28, 'New client')
-    join(29, 29, 2, 3)
-    values[29, 1], values[29, 4] = 'Name', 'Then tick below'
-    look(area(29, 29, 4, 4), colour=SOFT, size=9)
-    look(area(29, 29, 2, 3), fill=TYPED, number=('TEXT',), line=LINE)
-    for r, label, answer in ((26, 'Save', 'Tick the box to save.'), (30, 'Make the tab', 'No tab in a minute? Tap the box again.')):
-        join(r, r, 3, 4)
-        values[r, 1], values[r, 3] = label, answer
-        look(area(r, r, 1, 1), bold=True), look(area(r, r, 3, 4), colour=SOFT, size=9)  # small, so the longest answer fits
-        look(area(r, r, 2, 2), fill=TYPED, align='CENTER', line=INK, size=28)
-
-    heading(32, 'Clients')
-    join(33, last, 2, 3)
     of = lambda c: f"INDEX('{INFO}'!${c}:${c},ROW(A{INFO_HEAD + 1}))"  # INDEX: a deleted project row leaves no #REF!
     for c, title, value in (
-            (1, 'Client', f'=IF({of("B")}="","",IF(({of(TAB_ID)}<>"")*({of("D")}<>""),HYPERLINK("#gid="&{of(TAB_ID)},{of("B")}&""),{of("B")}&""))'),
-            (2, 'Money left', f'=IF({of("B")}="","",{of("P")})'),
-            (4, 'Balance to come', f'=IF({of("B")}="","",{of("O")})')):
-        values[33, c] = title
-        requests.append({'repeatCell': {'range': area(34, last, c, c), 'cell': typed(value), 'fields': 'userEnteredValue'}})  # relative rows move down
+            (2, 'Client', f'=IF({of("B")}="","",IF(({of(TAB_ID)}<>"")*({of("D")}<>""),HYPERLINK("#gid="&{of(TAB_ID)},{of("B")}&""),{of("B")}&""))'),
+            (4, 'Money left', f'=IF({of("B")}="","",{of("P")})'),
+            (6, 'Balance to come', f'=IF({of("B")}="","",{of("O")})')):
+        values[HOME_HEAD, c] = title
+        requests.append({'repeatCell': {'range': area(first, last, c, c), 'cell': typed(value), 'fields': 'userEnteredValue'}})  # relative rows move down
     requests.append({'updateCells': {'start': {'sheetId': HOME_ID, 'rowIndex': 0, 'columnIndex': 0}, 'fields': 'userEnteredValue',
-                                     'rows': [{'values': [typed(values[r, c]) if (r, c) in values else {} for c in range(1, 5)]} for r in range(1, 34)]}})
-    look(area(33, 33, 1, 4), bold=True, line=LINE), look(area(34, last, 2, 4), number=money)
+                                     'rows': [{'values': [typed(values[r, c]) if (r, c) in values else {} for c in range(1, 8)]} for r in range(1, first)]}})
+    look(area(HOME_HEAD, HOME_HEAD, 2, 6), fill='1F5F68', colour='FFFFFF', bold=True)
+    look(area(first, last, 4, 6), number=money), look(area(HOME_HEAD, last, 4, 6), align='RIGHT')
 
     def size(dimension, start, end, pixels):
         requests.append({'updateDimensionProperties': {'range': {'sheetId': HOME_ID, 'dimension': dimension, 'startIndex': start, 'endIndex': end},
                                                        'properties': {'pixelSize': pixels}, 'fields': 'pixelSize'}})
-    size('COLUMNS', 0, 4, 105)
-    size('ROWS', 0, last, 34), size('ROWS', 1, 2, 64), size('ROWS', 11, 14, 44), size('ROWS', 25, 26, 56), size('ROWS', 29, 30, 56), size('ROWS', 32, last, 44)  # a client's name can take two lines
+    for c, pixels in enumerate((24, 240, 20, 240, 20, 240, 24)):
+        size('COLUMNS', c, c + 1, pixels)
+    size('ROWS', 0, last, 34)
+    for r, pixels in {1: 12, 2: 48, 3: 44, 4: 12, 5: 34, 6: 60, 7: 10, 8: 24, 9: 30, 10: 20, 11: 66, 12: 66, 13: 42, 14: 42, 15: 42, 16: 20}.items():
+        size('ROWS', r - 1, r, pixels)
+    size('ROWS', first - 1, last, 40)  # a client's name can take two lines
 
-    # the two lists are the ones Entries has, so they cannot drift apart
-    lists = {str(v.sqref)[0]: v.formula1 for v in build()['Entries'].data_validations.dataValidation}
-
-    def rule(where, kind, *values, strict=True):
-        condition = {'type': kind, **({'values': [{'userEnteredValue': v} for v in values]} if values else {})}
-        requests.append({'setDataValidation': {'range': where, 'rule': {'condition': condition, 'strict': strict, 'showCustomUi': True}}})
-    rule(area(17, 17, 2, 3), 'DATE_IS_VALID', strict=False), rule(area(18, 18, 2, 3), 'ONE_OF_LIST', 'Money in', 'Money out')
-    rule(area(20, 20, 2, 3), 'ONE_OF_LIST', *ACCOUNTS), rule(area(24, 24, 2, 3), 'ONE_OF_LIST', *ACCOUNTS)
-    rule(area(22, 22, 2, 3), 'ONE_OF_RANGE', '=' + lists['C']), rule(area(23, 23, 2, 3), 'ONE_OF_RANGE', '=' + lists['D'], strict=False)
-    rule(area(26, 26, 2, 2), 'BOOLEAN'), rule(area(30, 30, 2, 2), 'BOOLEAN')
-
-    for where, formula, colour in ((area(2, 2, 1, 4), '=LEFT($A$2,5)<>"Every"', 'F4C7C3'), (area(34, last, 2, 3), '=AND(ISNUMBER($B34),$B34<0)', 'EA9999'),
-                                   (area(4, 9, 3, 4), '=AND(ISNUMBER($C4),$C4<0)', 'EA9999')):
+    for where, formula in ((area(3, 3, 2, 6), '=LEFT($B$3,5)<>"Every"'), (area(first, last, 4, 6), f'=AND(ISNUMBER(D{first}),D{first}<0)'),
+                           (area(6, 6, 2, 6), '=AND(ISNUMBER(B6),B6<0)'), (area(9, 9, 2, 6), '=AND(ISNUMBER(B9),B9<0)')):
         requests.append({'addConditionalFormatRule': {'index': 0, 'rule': {'ranges': [where], 'booleanRule': {
-            'condition': {'type': 'CUSTOM_FORMULA', 'values': [{'userEnteredValue': formula}]}, 'format': {'backgroundColor': rgb(colour)}}}}})
-    requests.append({'addProtectedRange': {'protectedRange': {'range': {'sheetId': HOME_ID}, 'warningOnly': True,
-                                                              'unprotectedRanges': [area(17, 26, 2, 3), area(29, 30, 2, 3)]}}})
+            'condition': {'type': 'CUSTOM_FORMULA', 'values': [{'userEnteredValue': formula}]}, 'format': {'backgroundColor': rgb('F4C7C3')}}}}})
+    requests.append({'addProtectedRange': {'protectedRange': {'range': {'sheetId': HOME_ID}, 'warningOnly': True}}})
     column = ord(TAB_ID) - ord('A')
     requests.append({'updateCells': {'start': {'sheetId': info, 'rowIndex': INFO_HEAD - 1, 'columnIndex': column},
                                      'rows': [{'values': [{'userEnteredValue': {'stringValue': 'Tab id'}}]}], 'fields': 'userEnteredValue'}})
@@ -994,8 +966,36 @@ def home(sheets):
     return requests
 
 
+def images():
+    """The text of sheet/images.gs: the buttons as PNGs inside the script, so that nothing has to be hosted."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    def font(size):
+        try:
+            return ImageFont.truetype('seguisb.ttf', size)
+        except OSError:
+            return ImageFont.load_default(size)
+    made = []
+    for run, label, column, row, w, h, look in BUTTONS:
+        fill, ink, size = LOOKS[look]
+        big = Image.new('RGBA', (w * 4, h * 4))  # drawn large and shrunk to twice the shown size, for smooth edges
+        draw = ImageDraw.Draw(big)
+        draw.rounded_rectangle((0, 0, w * 4 - 1, h * 4 - 1), radius=40, fill='#' + fill)
+        draw.text((w * 2, h * 2), label, fill='#' + ink, font=font(size * 4), anchor='mm')
+        out = io.BytesIO()
+        small = big.resize((w * 2, h * 2), Image.LANCZOS).quantize(48, method=Image.Quantize.FASTOCTREE)  # fewer colours: a third of the size
+        small.save(out, 'PNG', optimize=True)
+        made.append(dict(run=run, label=label, column=column, row=row, width=w, height=h, png=base64.b64encode(out.getvalue()).decode()))
+    return ('// Made by: python sheet/build.py images. Do not edit; change BUTTONS in build.py and run it again.\n'
+            'const IMAGES = [\n' + ''.join(f'  {json.dumps(b)},\n' for b in made) + '];\n')
+
+
 if __name__ == '__main__':
     out, *rest = sys.argv[1:]
+    if out == 'images':
+        with open(os.path.join(os.path.dirname(__file__), 'images.gs'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(images())
+        sys.exit()
     if out == 'finish':
         print(json.dumps(finish(json.load(open(rest[0], encoding='utf-8'))), separators=(',', ':')))
         sys.exit()
