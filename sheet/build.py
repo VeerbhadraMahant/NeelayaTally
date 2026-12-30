@@ -1048,7 +1048,7 @@ def test_tab(ws, case, W):
             check(f'{what} blank', 1, f'IF({cell}="",1,0)', f'={cell}')
         else:
             check(what, value, cell)
-    numbers = {row.get('Tab name'): str(row.get('Project No')) for row in case['projects']}
+    numbers = {row.get('Tab name'): str(row.get('Project No')) for row in reversed(case['projects'])}  # the first to name a tab has it
     for name in at['tabs']:
         no, t = numbers[name], f'{quoted(name)}!'
         for r, (key_, value) in enumerate(at['jobs'][no].items(), 6):
