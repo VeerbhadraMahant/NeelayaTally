@@ -58,6 +58,7 @@ function goMonthly() { go('Monthly'); }
 function goJobPlan() { go('Job plan'); }
 function goPeople() { go('People'); }
 function goDue() { go('Due'); }
+function goStatement() { go('Statement'); }
 function goCurrent() { go('Current'); }
 function goSavings() { go('Savings'); }
 function goCash() { go('Cash'); }

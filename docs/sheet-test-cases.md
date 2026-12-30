@@ -177,3 +177,14 @@ Start: make the client `Test & Client K # सुनीता` with New client, o
 | K6 | A fifth line with For left blank | Red. No total changes, and the top says 1 red line is left out |
 | K7 | Add payment: Out 5000 from Current, Project payment, the client | Received on the second line falls to 10,000. Balances fall by 5,000 once |
 | K8 | On Home press Due | The Due tab opens |
+
+## L. Client statement
+
+Start: as at the end of K, with a quote of 200000 for the project and a cost typed for the client: Out 9000, Plywood, `Secret shop` under Paid to, Charged to client 10000, description `Secret margin`.
+
+| Step | Do | Expect |
+|---|---|---|
+| L1 | Press Statement on Home, type the firm's name in B1, choose the client in B3 | Quoted 200,000.00 for Project payment, received as in the client's tab. The payments by date, the refund with a minus, then the lines of Due that are not Paid, in order of date |
+| L2 | Look for the cost: 9,000, 10,000, `Secret`, the shop, any account | None of them is on the tab |
+| L3 | Choose no client (clear B3) | "Choose the client." and nothing below it |
+| L4 | Select columns A to D, File > Download > PDF, Selected cells, Fit to width | One page wide, no gridlines, without the note in F |

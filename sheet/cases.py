@@ -253,6 +253,7 @@ def solve(name, entries, tabs, projects, real, month, plan=(), due=()):
         states.append(0 if not m else 2 if twice else m['state'])
     ledger = [m for m in entry_moves if m] + tab_moves
     planning = job_lines(plan, known, ledger)
+    owing = due_lines(due, info, ledger)
     in_order = sorted(ledger, key=lambda m: m['day'])
     # nothing that reaches or leaves the accounts may be missing from Monthly
     assert all(m['group'] in ('Client receipt', 'Firm income', *COSTS) for m in ledger if m['moved'] and not (m['out'] and m['into']))
@@ -345,8 +346,19 @@ def solve(name, entries, tabs, projects, real, month, plan=(), due=()):
     categories = {c: spent([m for m in chosen if m['category'] == c]) for c in GROUP if GROUP[c] in COSTS}
     moved_in_tabs = [m for m in tab_moves if m['out'] or m['into']]
     everything, clients = sum(paise(a['now']) for a in accounts.values()), sum(paise(p['left']) for p in pages.values())
+    statement = None
+    if known:
+        no = known[0]  # the first good project is the one the test copy chooses
+        page, mine = pages[no], [m for m in ledger if m['client'] == no and m['group'] == 'Client receipt']
+        quoted = [rupees(paise(info[no].get(r.split()[0]))) for r in RECEIPTS]
+        got = [page[k] for k in ('design', 'execution', 'project')]
+        owed = [line['left'] for row, line in zip(due, owing['due']) if line['state'] and line['left'] and party(row.get('Client')) == no]
+        add = lambda values: rupees(sum(paise(v) for v in values))
+        statement = dict(choose=name_of(f"{info[no]['Project No']} {info[no].get('Client Name') or ''}"),
+                         quoted=[*quoted, add(quoted)], received=[*got, add(got)], balance=[*(add((q, -g)) for q, g in zip(quoted, got)), page['toCome']],
+                         payments=[len(mine), rupees(total(mine, lambda m: m['credit'] - m['debit']))], dues=[len(owed), add(owed)])
     return dict(name=name, entries=entries, tabs=tabs, projects=projects, real=real, month=month, plan=list(plan), due=list(due), expected=dict(
-        **planning, **due_lines(due, info, ledger), jobs=jobs, notes=notes,
+        **planning, **owing, statement=statement, jobs=jobs, notes=notes,
         entries=states, tabRows=tab_rows, projectRows=project_rows, projects={info[no]['Project No']: page for no, page in pages.items()},
         tabs=tab_pages, accounts=accounts, trend=trend, categories={c: v for c, v in categories.items() if v},
         top={**{f'{a} balance now': accounts[a]['now'] for a in ACCOUNTS}, 'All accounts': rupees(everything),
@@ -531,14 +543,26 @@ def due_money():
     projects = [{'Project No': 'D1', 'Client Name': 'Asha & Sons', 'Phone': '+91 98765 43210'}, {'Project No': 'D2', 'Client Name': 'सुनीता #2'},
                 {'Project No': 'D3', 'Phone': '098765 43210'}]  # no name, and a leading 0
     one, two = 'D1 Asha & Sons', 'D2 सुनीता #2'
+    projects[0].update({'Tab name': 'D1 Sample', 'Design': 20000, 'Execution': 30000, 'Project': 200000})
+    # the firm's own side of D1's job: none of these words or amounts may show on the Statement
+    tabs = {'D1 Sample': [[in_tab('2026-12-01', 'Extra design', 'Design fee', 1000, None, 'Cash'),
+                           in_tab('2026-12-05', 'Ply for Vendor A, our margin 5,000', 'Plywood', None, 17345.67, 'Current', 12345.67, 'Vendor A'),
+                           in_tab('2026-12-05', 'Our fee', FEE, None, 4321.09, 'Current to Savings')], []]}
     entries = [in_entries('2026-12-02', 'Advance', one, 'Project payment', 45000, None, 'Current'),
                in_entries('2026-12-03', 'Design', one, 'Design fee', 20000, None, 'Current'),
-               in_entries('2026-12-04', 'Sent back', one, 'Project payment', None, 5000, 'Current')]
+               in_entries('2026-12-04', 'Sent back', one, 'Project payment', None, 5000, 'Current'),
+               in_entries('2026-12-06', 'Tiles', one, 'Tiles', None, 2222.22, 'Current', None, 3333.33, payee='Vendor B')]
     due = [expected_on(one, 'Project payment', 30000, -10), expected_on(one, 'Project payment', 30000, 3),
            expected_on(one, 'Project payment', 40000, -2), expected_on(one, 'Design fee', 20000), expected_on(one, 'Execution fee', 10000),
            expected_on(two, 'Project payment', 5000, 30), expected_on(two, 'Carpenter', 100), expected_on(two, 'Project payment'),
            expected_on(two, 'Design fee', 150000.5, 30), expected_on('D3', 'Project payment', 1000, 1)]
-    case = solve('Payments due', entries, {}, projects, real, '2026-12', due=due)
+    for row in [*entries, *(row for rows in tabs['D1 Sample'] for row in rows)]:
+        row['Description'] = f"SECRET {row['Description']}"
+        row['Paid to'] = f"SECRET {row.get('Paid to', 'vendor')}"
+    for line in due:
+        line['Notes'] = 'SECRET note'
+    case = solve('Payments due', entries, tabs, projects, real, '2026-12', due=due)
+    case['secret'] = ['SECRET', 'Vendor', 'margin', '12345.67', '17345.67', '4321.09', '2222.22', '3333.33', '5000.00']
     at = case['expected']
     assert [l['state'] for l in at['due']] == [1, 1, 1, 1, 1, 1, 0, 0, 1, 1]
     assert [l['received'] for l in at['due']] == [30000, 0, 10000, 20000, 0, 0, None, None, 0, 0]
@@ -551,7 +575,9 @@ def due_money():
     assert sent[2][1].startswith('Hello Asha & Sons, a gentle reminder: Project payment of Rs 30,000 for your project was due on ')
     assert 'Rs 1,50,000.50 for' in sent[8][1]
     assert sent[9][0] == 'https://wa.me/919876543210?text=' and sent[9][1].startswith('Hello, a gentle reminder: Project payment of Rs 1,000 ')
-    without = solve('Payments due', entries, {}, projects, real, '2026-12')['expected']
+    assert at['statement']['received'] == [21000, 0, 40000, 61000] and at['statement']['dues'] == [3, 70000]
+    assert at['statement']['payments'] == [4, 61000]  # the refund is one of them
+    without = solve('Payments due', entries, tabs, projects, real, '2026-12')['expected']
     assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a line that is due changes no money
     return case
 

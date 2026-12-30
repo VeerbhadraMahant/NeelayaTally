@@ -63,6 +63,8 @@ PLANNED = ['Client', 'Trade', 'Paid to', 'Plan', 'Done', 'Notes']  # the typed c
 DUE = 'Due'
 DUE_HEAD, DUE_END = 5, 1005  # its heading row and last row: 1,000 lines
 DUE_TYPED = ['Client', 'For', 'Amount', 'Due date', 'Notes']  # A to E
+STATEMENT = 'Statement'  # goes to the firm's own clients: no cost, charge, margin, vendor, account or typed description, ever
+STATEMENT_END = 500  # rows given a look; a longer statement still spills
 # the buttons on Home: the function in buttons.gs, its words, column and row on Home, width, height, look
 BUTTONS = [
     ('showAddPayment', 'Add payment', 2, 11, 240, 56, 'main'), ('showNewClient', 'New client', 4, 11, 240, 56, 'main'),
@@ -73,7 +75,7 @@ BUTTONS = [
     ('goProjects', INFO, 2, 14, 240, 34, 'small'), ('goRealBalance', 'Real balance', 4, 14, 240, 34, 'small'),
     ('goCategories', 'Categories', 6, 14, 240, 34, 'small'), ('goHelp', 'Help', 2, 15, 240, 34, 'small'),
     ('goJobPlan', 'Job plan', 4, 15, 240, 34, 'small'), ('goPeople', 'People', 6, 15, 240, 34, 'small'),
-    ('goDue', 'Due', 2, 16, 240, 34, 'small')]
+    ('goDue', 'Due', 2, 16, 240, 34, 'small'), ('goStatement', 'Statement', 4, 16, 240, 34, 'small')]
 LOOKS = {'main': ('1F5F68', 'FFFFFF', 19), 'next': ('D7E9EA', '143C42', 19), 'small': ('ECEFF1', '24333D', 14)}  # fill, words, size
 HEAD, INFO_HEAD, END = 15, 8, 1000  # the heading row of a client tab's lists, of Project Information, and the last row of both
 
@@ -178,7 +180,7 @@ def build(case=None):
     for row in case['projects'] if case else ():
         if row.get('Tab name') in case['tabs']:
             clients.setdefault(row['Tab name'], row['Project No'])
-    names = ['Entries', *clients, TEMPLATE, PLAN, PEOPLE, DUE, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
+    names = ['Entries', *clients, TEMPLATE, PLAN, PEOPLE, DUE, STATEMENT, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
     tabs = {name: wb.create_sheet(name) for name in names}
     del wb['Sheet']
 
@@ -490,6 +492,7 @@ def build(case=None):
     plan_tab(tabs[PLAN], w, about, group, aligned)
     people_tab(tabs[PEOPLE], w, about, lines)
     due_tab(tabs[DUE], w, aligned)
+    statement_tab(tabs[STATEMENT], w, about, lines)
     for name in [*clients, TEMPLATE]:
         client_tab(tabs[name], w, about, group, paid)
     monthly_tab(tabs['Monthly'], w)
@@ -627,6 +630,33 @@ def due_tab(ws, w, aligned):
             (f'IF(ISNUMBER({amount}),({amount}<=0)+(ABS({amount}-ROUND({amount},2))>0.00001)>0,TRUE)', '"Type the amount as a number above zero, with at most two decimals."'),
             (f'({day}<>"")*IF(ISNUMBER({day}),(({day}<36526)+({day}>=100000)+({day}<>INT({day})))>0,TRUE)', '"Enter a real date, such as 5-Dec-2026, or leave it blank."'),
             last='"OK"') + '))']) + '))'
+
+
+def statement_tab(ws, w, about, lines):
+    """B1 and B3 are typed; the rest is one formula. It reads only quotes, receipts and the lines of Due, never their notes."""
+    who = f'LET(chosen,$B$3,{key("chosen")})'
+    known = f'(LEN($B$3)>0)*ISNUMBER(XMATCH({who},{w("Party")}))'
+    ws['A1'], ws['A2'], ws['B2'], ws['A3'] = 'From', 'Date', '=TODAY()', 'Client'
+    name = about(who, 'Party name')
+    ws['A4'] = f'=IF({known},TRIM("Statement for "&{name}),"Choose the client.")'
+    quotes = ','.join(about(who, f'{r.split()[0]} quote', '0') for r in RECEIPTS)
+    received = ','.join(f'SUMIF({w("Part")},{who}&"|{r}",{w("Received")})' for r in RECEIPTS)
+    row = lambda *cells: '{' + ','.join(f'"{c}"' for c in cells) + '}'
+    paid = by_date([w('Date'), w('Category'), w('Received')], w, f'{w("Who")}={who}', f'{w("Group")}="Client receipt"')
+    owed = (f'ARRAY_CONSTRAIN(SORT(FILTER({{{",".join(lines(f"Due {n}") for n in ("day", "for", "left", "order"))}}},'
+            f'{lines("Due who")}={who},{lines("Due left")}<>0),4,TRUE),{ROOM},3)')
+    ws['A5'] = (f'=ARRAYFORMULA(IF({known},LET(quoted,{{{quotes}}},got,{{{received}}},'
+                f'fees,{{{";".join(chr(34) + r + chr(34) for r in RECEIPTS)}}},'
+                f'IFNA(VSTACK({row("Fees", "Quoted", "Received", "Balance to come")},'
+                'HSTACK(fees,TRANSPOSE(quoted),TRANSPOSE(ROUND(got,2)),TRANSPOSE(ROUND(quoted-got,2))),'
+                'HSTACK("Total",ROUND(SUM(quoted),2),ROUND(SUM(got),2),ROUND(SUM(quoted)-SUM(got),2)),'
+                f'"",{row("Payments received")},{row("Date", "For", "Amount")},{or_blank(paid, 3, "None yet.")},'
+                f'"",{row("Still to pay")},{row("Due date", "For", "Amount")},{or_blank(owed, 3, "No instalment is listed as due.")}),"")),""))')
+    ws['F1'] = ('To send this as a PDF: select columns A to D, then File > Download > PDF. '
+                'Choose Selected cells and Fit to width. Check the page before you send it.')
+    ws.print_area = f'A1:D{STATEMENT_END}'
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
 
 
 def plan_tab(ws, w, about, group, aligned):
@@ -872,6 +902,13 @@ def help_tab(ws):
                  f"Type the client's number under Phone, far to the right in {INFO}. A ten-digit number gets 91 in front. Without one, you choose the contact."]:
         ws.append([line])
     ws.append([])
+    ws.append(['Client statement'])
+    for line in ['On the Statement tab, choose the client. Type the firm name once at the top; it stays.',
+                 "It shows the quotes, what has been paid and what is still to pay from the Due tab. It never shows costs, margin, shops or your descriptions, so it is safe to send to that client.",
+                 'To make the PDF, select columns A to D, then File > Download > PDF. Choose Selected cells and Fit to width.',
+                 'Never send a client their own tab or the whole sheet: those show your costs.']:
+        ws.append([line])
+    ws.append([])
     ws.append(['Paid from', 'Use it when', 'Made-up example'])
     for row in [('Current, Savings, Cash', 'Money left that account. For a credit, money arrived there.', '12,000 debit, Carpenter, Cash'),
                 ('Current to Savings, Cash to Savings', "The firm takes its fee out of the client's money", f'11,000 debit, {FEE}, Current to Savings'),
@@ -1060,6 +1097,24 @@ def style(tabs, W, clients):
     header(ws, DUE_HEAD, last=10)
     ws.freeze_panes = f'A{DUE_HEAD + 1}'
 
+    ws = tabs[STATEMENT]
+    ws.sheet_view.showGridLines = False
+    widths(ws, 22, 20, 18, 18, 4, 50)
+    body(ws, range(5, STATEMENT_END + 1), range(1, 5), {1: DAY, 2: MONEY, 3: MONEY, 4: MONEY})
+    for r in range(5, STATEMENT_END + 1):
+        for c in range(1, 5):
+            ws.cell(r, c).border = Border()  # most rows are empty: lines under them would print
+    body(ws, range(1, 5), range(1, 3), {})
+    ws['B1'].font, ws['B1'].fill = Font(name='Merriweather', size=14, color=INK), fill(TYPED)
+    ws['B2'].number_format, ws['B2'].alignment = DAY, Alignment(horizontal='left')
+    ws['B3'].fill, ws['A4'].font = fill(TYPED), bold
+    ws['F1'].font, ws['F1'].alignment = soft, Alignment(vertical='top', wrap_text=True)
+    ws.merge_cells('F1:F4')
+    pick(ws, 'B3', projects, f'Add the client in {INFO} first.')
+    cells = f'A5:D{STATEMENT_END}'
+    ws.conditional_formatting.add(cells, FormulaRule(formula=['OR($A5="Fees",$A5="Date",$A5="Due date")'], fill=paint(PEACH), font=Font(bold=True)))
+    ws.conditional_formatting.add(cells, FormulaRule(formula=['OR($A5="Total",$A5="Payments received",$A5="Still to pay")'], font=Font(bold=True)))
+
     ws = tabs['Categories']
     body(ws, range(2, 201), range(1, 4), {}, (1, 2))
     widths(ws, 26, 18, 60)
@@ -1099,7 +1154,7 @@ def style(tabs, W, clients):
         table = row[1].value is not None
         for c in row:
             c.font, c.alignment = plain, Alignment(vertical='top', wrap_text=table)
-        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan', 'Payments due'):
+        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan', 'Payments due', 'Client statement'):
             row[0].font = Font(name='Merriweather', size=14, color=INK)
         if first in ('Paid from', 'In Entries', 'Job plan line'):
             header(ws, row[0].row, last=3)
@@ -1109,7 +1164,7 @@ def style(tabs, W, clients):
         tabs[name].sheet_state = 'hidden'
     for name in ('Entries', *clients, PLAN, DUE, INFO, 'Categories', 'Real balance'):
         tabs[name].sheet_properties.tabColor = 'F6B26B'
-    for name in (PEOPLE, *ACCOUNTS, 'Monthly'):
+    for name in (PEOPLE, STATEMENT, *ACCOUNTS, 'Monthly'):
         tabs[name].sheet_properties.tabColor = '6FA8DC'
 
 
@@ -1138,6 +1193,9 @@ def fill(tabs, case, clients):
         put(tabs[INFO], r, [(1, 'Project No'), (2, 'Client Name'), (3, 'Status'), (4, 'Tab name'), (5, 'Design'), (8, 'Execution'), (11, 'Project'), (25, 'Phone')], row)
     for r, acc in enumerate(ACCOUNTS, 2):
         put(tabs['Real balance'], r, [(2, 'Opening balance'), (3, 'Opening date'), (4, 'Real balance'), (5, 'Date checked')], case['real'][acc])
+    statement = case['expected']['statement']
+    if statement:
+        tabs[STATEMENT]['B1'], tabs[STATEMENT]['B3'] = 'Sample firm', statement['choose']
     tabs['Monthly']['B4'] = datetime.datetime.strptime(case['month'], '%Y-%m')
 
 
@@ -1223,6 +1281,21 @@ def test_tab(ws, case, W):
         check(f'{DUE} {key_}', at['dueTotals'][key_], f"'{DUE}'!{c}")
     red = sum(line['state'] == 0 for line in at['due'])
     check(f'{DUE} status', 1, f'IF(\'{DUE}\'!A2="{f"Red lines are left out: {red}." if red else "Every line is OK."}",1,0)', f"='{DUE}'!A2")
+    s, t = at['statement'], f'{STATEMENT}!'
+    if s:
+        for r, fee in enumerate([*RECEIPTS, 'Total'], 6):
+            for c, key_ in zip('BCD', ('quoted', 'received', 'balance')):
+                check(f'{STATEMENT} {fee} {key_}', s[key_][r - 6], f'{t}{c}{r}')
+        due_at = f'XMATCH("Still to pay",{STATEMENT}!A:A)'
+        paid, dues = f'INDIRECT("{STATEMENT}!C13:C"&({due_at}-1))', f'INDIRECT("{STATEMENT}!C"&({due_at}+2)&":C1000")'
+        for what, cells, (count, total) in (('payments', paid, s['payments']), ('dues', dues, s['dues'])):
+            check(f'{STATEMENT} {what}', count, f'COUNT({cells})')
+            check(f'{STATEMENT} {what} sum', total, f'SUM({cells})')
+    else:
+        check(f'{STATEMENT} blank', 1, f'IF(AND({t}A4="Choose the client.",COUNTIF({t}A5:D1000,"?*")+COUNT({t}A5:D1000)=0),1,0)', f'={t}A4')
+    # nothing of the firm's own may reach the client: the words and amounts the case hides, and the accounts
+    for word in ('Current', 'Savings', 'Cash', *case.get('secret', ())):
+        check(f'{STATEMENT} never shows {word}', 0, f'SUMPRODUCT(--ISNUMBER(SEARCH("{word}",{STATEMENT}!A1:J1000)))')
     numbers = {row.get('Tab name'): str(row.get('Project No')) for row in reversed(case['projects'])}  # the first to name a tab has it
     for name in at['tabs']:
         no, t = numbers[name], f'{quoted(name)}!'
@@ -1295,13 +1368,14 @@ def finish(sheets, extra=()):
     for name, columns in ((PEOPLE, 10), *((name, 8) for name in ACCOUNTS)):
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, columns), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, columns)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
-    fixed = {HOME, 'Entries', PLAN, PEOPLE, DUE, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
+    fixed = {HOME, 'Entries', PLAN, PEOPLE, DUE, STATEMENT, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
               area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10), area(DUE, 0, DUE_HEAD), area(DUE, DUE_HEAD, None, 5, 10),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 21), (22, 23))),
               *(area(name) for name in (PEOPLE, *ACCOUNTS, 'Help', 'Workings', 'Lists'))]
-    protect = [{'range': r} for r in locked] + [{'range': area('Monthly'), 'unprotectedRanges': [area('Monthly', 3, 4, 1, 2)]}]
+    protect = [{'range': r} for r in locked] + [{'range': area('Monthly'), 'unprotectedRanges': [area('Monthly', 3, 4, 1, 2)]},
+                                                {'range': area(STATEMENT), 'unprotectedRanges': [area(STATEMENT, 0, 1, 1, 2), area(STATEMENT, 2, 3, 1, 2)]}]
     for name in sheets:
         if name not in fixed:  # a client tab: only the project and the two lists are typed
             balance = LIST.index('Balance')  # typed on both sides of it

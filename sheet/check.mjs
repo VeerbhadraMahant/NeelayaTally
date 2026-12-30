@@ -194,7 +194,7 @@ run.setupButtons();
 run.setupButtons();
 const home = book.getSheetByName('Home');
 assert.equal(home.images.length, run.IMAGES.length);
-assert.ok(['goJobPlan', 'goPeople', 'goDue'].every(f => run.IMAGES.some(i => i.run === f)));
+assert.ok(['goJobPlan', 'goPeople', 'goDue', 'goStatement'].every(f => run.IMAGES.some(i => i.run === f)));
 assert.ok(home.images.every(i => i.title && i.script));
 assert.equal(info.images.length, 1);
 assert.equal(info.data[2][0], '');
