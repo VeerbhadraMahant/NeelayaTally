@@ -90,7 +90,7 @@ def read(row, in_tab, client, known, real):
         charged, moved = (debit, paise(other)) if in_tab else (paise(other), debit)
     return dict(day=day, what=row.get('Description') or '', client=client, category=category, group=group,
                 credit=credit if client else 0, debit=charged if client else 0,
-                payee=name_of(row.get('Paid to')), cost=raw if client and group in COSTS else 0,
+                payee=name_of(row.get('Paid to')), spent=raw if group in COSTS else 0, cost=raw if client and group in COSTS else 0,
                 out=account if debit else None, into=into if debit else account, moved=moved if account else 0,
                 margin=charged - moved if not blank(other) else 0, in_tab=in_tab, is_credit=credit > 0,
                 state=2 if remark else 1, unpaid=in_tab and not choice, side=side, share=share)
@@ -138,8 +138,9 @@ def job_lines(plan, known, ledger):
         job['blanks'] += plan_ is None
         job['planned'] += plan_ or 0
         job['cost'] += line_cost
-        job['still'] += 0 if spent_up else max(0, plan_ - paid)
-        one['at'].update(paid=rupees(paid), left=rupees(0 if spent_up else max(0, plan_ - paid)),
+        one['left'] = 0 if spent_up else max(0, plan_ - paid)
+        job['still'] += one['left']
+        one['at'].update(paid=rupees(paid), left=rupees(one['left']),
                          over=rupees(paid - plan_) if plan_ is not None and paid > plan_ else None)
     for line in lines:
         for k in ('paid', 'left', 'over'):
@@ -148,7 +149,11 @@ def job_lines(plan, known, ledger):
     for who in planned_jobs:
         assert sum(one['paid'] for one in good if one['who'] == who) + sum(m['cost'] for m in outside if m['client'] == who) \
             == sum(m['cost'] for m in ledger if m['client'] == who)
-    return dict(plan=lines, outside=dict(count=len(outside), amount=rupees(sum(m['cost'] for m in outside))),
+    # each name paid, with or without a client, or on a good line
+    people = {name: dict(paid=rupees(sum(m['spent'] for m in ledger if m['payee'].upper() == name)),
+                         left=rupees(sum(one['left'] for one in good if one['to'] == name)))
+              for name in sorted(({m['payee'].upper() for m in ledger} | {one['to'] for one in good}) - {''})}
+    return dict(people=people, plan=lines, outside=dict(count=len(outside), amount=rupees(sum(m['cost'] for m in outside))),
                 planCost=rupees(cost), jobs=jobs, planBlank=sum(one['plan'] is None for one in good))
 
 
@@ -451,6 +456,10 @@ def job_plan():
     assert jobs['J1'] == (250000, 255000, 50000, 45000, 115000, 80000, 0, -55000)
     assert jobs['J2'] == (None, 76400, None, 23600, 33600, 44500, 6000, -27400)  # a plan amount is missing
     assert jobs['J3'] == (None, None, None, None, None, None, 0, None)
+    # Shop One is below zero because the 9,000 to it has no name
+    assert at['people'] == {'CARPENTER A': dict(paid=60000, left=40000), 'VENDOR A': dict(paid=95000, left=0), 'RAM': dict(paid=12500, left=8000),
+                            'SITA': dict(paid=1000, left=0), 'SHOP ONE': dict(paid=-1500, left=22500), 'ASHA': dict(paid=7000, left=0),
+                            'SHOP *': dict(paid=0, left=4000), 'SHOP TWO': dict(paid=0, left=6000), 'SHOP THREE': dict(paid=300, left=0)}
     without = solve('Job plan', entries, tabs, projects, real, '2026-12')['expected']
     assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a plan changes no money
     return case
@@ -588,7 +597,7 @@ if __name__ == '__main__':
              job_plan()]
     one, other = (c['expected'] for c in cases[2:4])
     assert one['top'] == other['top'] and one['projects'] == other['projects'] and one['trend'] == other['trend']
-    assert one['plan'] == other['plan'] and one['jobs'] == other['jobs']
+    assert one['plan'] == other['plan'] and one['jobs'] == other['jobs'] and one['people'] == other['people']
     assert any((line['paid'] or 0) < 0 for line in one['plan'])
     spent = lambda at: {tab: (p['labourSpent'], p['materialSpent']) for tab, p in at['tabs'].items()}
     assert spent(one) == spent(other)  # typed in Entries with the same Part, a part's spending must not change

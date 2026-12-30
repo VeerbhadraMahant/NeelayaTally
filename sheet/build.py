@@ -54,9 +54,11 @@ TEMPLATE = 'Client template'
 HOME, HOME_ID, TAB_ID = 'Home', 1700000001, 'X'  # TAB_ID: a hidden column of Project Information that buttons.gs fills
 HOME_CLIENTS = 100  # projects listed on Home
 HOME_HEAD = 17  # the heading row of that list
-PLAN = 'Job plan'
+PLAN, PEOPLE = 'Job plan', 'People'
 PLAN_HEAD, PLAN_END = 5, 1005  # its heading row and last row: 1,000 lines
-ROOM = 2001  # rows of Workings read back for the plan and the projects, so that 1,000 rows can be inserted in either
+# shortcut: the rows of Workings read back for the plan, the projects and the names of People. Past about 1,000 rows inserted
+# in the plan or the projects the totals break; raise it then
+ROOM = 2001
 PLANNED = ['Client', 'Trade', 'Paid to', 'Plan', 'Done', 'Notes']  # the typed columns, A to F
 # the buttons on Home: the function in buttons.gs, its words, column and row on Home, width, height, look
 BUTTONS = [
@@ -114,9 +116,10 @@ def number(c):
     return f'IF(ISNUMBER({c}),ROUND({c},2),0)'
 
 
-def or_blank(rows, n):
-    """The rows, or one blank row if there are none. Inside ARRAYFORMULA, IFERROR would swap in only one cell."""
-    return f'LET(found,{rows},IF(ISERROR(INDEX(found,1,1)),{{{",".join([chr(34) * 2] * n)}}},found))'
+def or_blank(rows, n, says=''):
+    """The rows, or one blank row (beginning with says) if there are none. Inside ARRAYFORMULA, IFERROR would swap in only one cell."""
+    cells = [f'"{says}"', *['""'] * (n - 1)]
+    return f'LET(found,{rows},IF(ISERROR(INDEX(found,1,1)),{{{",".join(cells)}}},found))'
 
 
 def money_rules(credit, debit, one, other):
@@ -169,7 +172,7 @@ def build(case=None):
     for row in case['projects'] if case else ():
         if row.get('Tab name') in case['tabs']:
             clients.setdefault(row['Tab name'], row['Project No'])
-    names = ['Entries', *clients, TEMPLATE, PLAN, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
+    names = ['Entries', *clients, TEMPLATE, PLAN, PEOPLE, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
     tabs = {name: wb.create_sheet(name) for name in names}
     del wb['Sheet']
 
@@ -391,6 +394,15 @@ def build(case=None):
     block(['Payee list'], f'={{"Payee list";IFERROR(LET(both,VSTACK(IFERROR(FILTER({payee},ROW({payee})>1),""),ARRAYFORMULA(TRIM({named}))),'
                           f'all,FILTER(both,both<>""),FILTER(all,XMATCH(all,all)=SEQUENCE(ROWS(all)))),"")}}')
 
+    # People: the names paid, or on a good plan line. A name is summed by its place in this list, never by itself
+    line('Line payee', text(pl('C')))
+    offered = lines('Payee list')
+    block(['Person'], f'={{"Person";IFERROR(FILTER({offered},{offered}<>"",'
+                      f'ISNUMBER(XMATCH({offered},{payee}))+ISNUMBER(XMATCH({offered},{lines("Line payee")}))),"")}}')
+    place = lambda name: f'IF({name}="",0,IFNA(XMATCH({name},{lines("Person")}),0))'
+    per_row('Row person', place(payee))
+    line('Line person', place(text(pl('C'))))
+
     # the right half of Entries: what the client tabs paid or received
     out = f'{w("From")}<>""'
     ws['N1'] = 'Typed in the client tabs'
@@ -440,6 +452,7 @@ def build(case=None):
         account_tab(tabs[acc], acc, w, about, opening(r), f"'Real balance'!$C${r}", balance)
     info_tab(tabs[INFO], w, side)
     plan_tab(tabs[PLAN], w, about, group, aligned)
+    people_tab(tabs[PEOPLE], w, about, lines)
     for name in [*clients, TEMPLATE]:
         client_tab(tabs[name], w, about, group, paid)
     monthly_tab(tabs['Monthly'], w)
@@ -574,6 +587,22 @@ def plan_tab(ws, w, about, group, aligned):
             (f'XMATCH(full,full)<>ROW({client})-{PLAN_HEAD - 1}', '"This client, trade and person is already on a line above."'),
             (f'{amount}=""', '"OK. Type the plan amount when you know it. Until then only what is paid counts."'),
             last='"OK"') + '))']) + '))'
+
+
+def people_tab(ws, w, about, lines):
+    """Nothing is typed here. It is apart from the Job plan because a filter there hides whole rows."""
+    ws['A1'] = PEOPLE
+    ws['A2'] = (f'=IF(ISERROR(A{PLAN_HEAD})+ISERROR(E{PLAN_HEAD}),"Something was typed over an automatic list. Undo it, or clear those cells below the heading.",'
+                '"Every name paid or planned, and every payment not in the plan.")')
+    listed = lines('Person')
+    total = lambda by, what: f'ROUND(SUMIF({by},at,{what}),2)'
+    people = (f'LET(names,FILTER({listed},{listed}<>""),at,SEQUENCE(ROWS(names)),SORT({{names,{total(w("Row person"), w("Paid out"))},'
+              f'{total(lines("Line person"), lines("Line left"))}}},3,FALSE,1,TRUE))')
+    outside = by_date([w('Date'), w('Description'), about(w('Who'), 'Project list'), w('Category'), w('Payee'), w('Cost')], w, f'{w("Outside")}=1')
+    for c, heads, rows, none in (('A', ['Name', 'Paid', 'Still to pay'], people, 'No names yet.'),
+                                 ('E', ['Date', 'Description', 'Client', 'Category', 'Paid to', 'Amount'], outside, 'Every payment is in the plan.')):
+        names = ','.join(f'"{h}"' for h in heads)
+        ws[f'{c}{PLAN_HEAD}'] = f'=ARRAYFORMULA(VSTACK({{{names}}},{or_blank(rows, len(heads), none)}))'
 
 
 def client_tab(ws, w, about, group, paid):
@@ -885,6 +914,14 @@ def style(tabs, W, clients):
     header(ws, PLAN_HEAD, last=10)
     ws.freeze_panes = f'A{PLAN_HEAD + 1}'
 
+    ws = tabs[PEOPLE]
+    title(ws, 'A1')
+    widths(ws, 24, 14, 14, 3, 13, 32, 24, 20, 18, 14)
+    body(ws, range(PLAN_HEAD + 1, END + 1), range(1, 4), {2: MONEY, 3: MONEY})
+    body(ws, range(PLAN_HEAD + 1, END + 1), range(5, 11), {5: DAY, 10: MONEY})
+    header(ws, PLAN_HEAD, last=3), header(ws, PLAN_HEAD, 5, 10)
+    ws.freeze_panes = f'A{PLAN_HEAD + 1}'
+
     ws = tabs[INFO]
     title(ws, 'A1')
     ws.sheet_view.showGridLines = False
@@ -954,7 +991,7 @@ def style(tabs, W, clients):
         tabs[name].sheet_state = 'hidden'
     for name in ('Entries', *clients, PLAN, INFO, 'Categories', 'Real balance'):
         tabs[name].sheet_properties.tabColor = 'F6B26B'
-    for name in (*ACCOUNTS, 'Monthly'):
+    for name in (PEOPLE, *ACCOUNTS, 'Monthly'):
         tabs[name].sheet_properties.tabColor = '6FA8DC'
 
 
@@ -1058,6 +1095,17 @@ def test_tab(ws, case, W):
     for number_, page in at['jobs'].items():
         for key_, c in (('expectedProfit', 'S'), ('still', 'T'), ('free', 'U')):
             shows(f'{number_} {key_}', page[key_], f"INDEX('{INFO}'!{c}{INFO_HEAD}:{c}{END},XMATCH(\"{number_}\",ARRAYFORMULA('{INFO}'!A{INFO_HEAD}:A{END}&\"\")))")
+    listed = f'{PEOPLE}!A{PLAN_HEAD + 1}:A{PLAN_END}'
+    for name, one in at['people'].items():
+        for c, key_ in (('B', 'paid'), ('C', 'left')):
+            check(f'{PEOPLE} {name} {key_}', one[key_], f'INDEX({PEOPLE}!{c}{PLAN_HEAD + 1}:{c}{PLAN_END},XMATCH("{name}",ARRAYFORMULA(UPPER({listed}))))')
+    check('People listed', len(at['people']), f'IF({PEOPLE}!A{PLAN_HEAD + 1}="No names yet.",0,COUNTIF({listed},"?*"))')
+    check('Most still to pay first', 0, f'SUMPRODUCT(({PEOPLE}!C{PLAN_HEAD + 2}:C{END}>{PEOPLE}!C{PLAN_HEAD + 1}:C{END - 1})*({PEOPLE}!A{PLAN_HEAD + 2}:A{END}<>""))')
+    check('People: payments not in the plan', at['outside']['count'], f'COUNT({PEOPLE}!J:J)')
+    check('People: amount not in the plan', at['outside']['amount'], f'SUM({PEOPLE}!J:J)')
+    for c, says, empty in (('A', 'No names yet.', not at['people']), ('E', 'Every payment is in the plan.', not at['outside']['count'])):
+        cell = f'{PEOPLE}!{c}{PLAN_HEAD + 1}'
+        check(f'{PEOPLE} {c} empty message', int(empty), f'IF({cell}="{says}",1,0)', f'={cell}')
     of = lambda name: f'Workings!{W[name]}:{W[name]}'
     check('Payments not in the plan', at['outside']['count'], f'COUNTIF({of("Outside")},1)')
     check('Amount not in the plan', at['outside']['amount'], f'SUMIF({of("Outside")},1,{of("Cost")})')
@@ -1108,12 +1156,12 @@ def finish(sheets, extra=()):
     for name in ACCOUNTS:
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, 8), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, 8)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
-    fixed = {HOME, 'Entries', PLAN, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
+    fixed = {HOME, 'Entries', PLAN, PEOPLE, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
               area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 21), (22, 23))),
-              *(area(name) for name in (*ACCOUNTS, 'Help', 'Workings', 'Lists'))]
+              *(area(name) for name in (PEOPLE, *ACCOUNTS, 'Help', 'Workings', 'Lists'))]
     protect = [{'range': r} for r in locked] + [{'range': area('Monthly'), 'unprotectedRanges': [area('Monthly', 3, 4, 1, 2)]}]
     for name in sheets:
         if name not in fixed:  # a client tab: only the project and the two lists are typed
