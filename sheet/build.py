@@ -45,9 +45,10 @@ PAID = {'Current': ('Current', None), 'Savings': ('Savings', None), 'Cash': ('Ca
         'Current to Savings': ('Current', 'Savings'), 'Cash to Savings': ('Cash', 'Savings'),
         'No payment': (None, None), 'Before start': (None, None)}
 SHOWN = ['Date', 'Description', 'Client', 'Category', 'Money in', 'Money out', 'Account', 'To account', 'Charged to client']
-ENTRY = [*SHOWN, 'Part', 'Material amount']  # the last two say which list of the client's tab a row also shows in
+ENTRY = [*SHOWN, 'Part', 'Material amount', 'Paid to']  # Part and Material amount say which list of the client's tab a row also shows in
 PARTS = ['Labour and execution', 'Material', 'Both']
-LIST = ['Date', 'Description', 'Category', 'Credit', 'Debit', 'Balance', 'Paid from', 'Actually paid']
+LIST = ['Date', 'Description', 'Category', 'Credit', 'Debit', 'Balance', 'Paid from', 'Actually paid', 'Paid to']
+LISTS = (1, 12, 23, 33, 43)  # the first column of each list of a client tab: two typed, each with a Check after it, then three from Entries
 INFO = 'Project Information'
 TEMPLATE = 'Client template'
 HOME, HOME_ID, TAB_ID = 'Home', 1700000001, 'U'  # TAB_ID: a hidden column of Project Information that buttons.gs fills
@@ -75,6 +76,11 @@ thin = Side(style='thin', color=LINE)
 def choose(*steps, last):
     """IF(a,x,IF(b,y,...last))"""
     return ''.join(f'IF({test},{value},' for test, value in steps) + last + ')' * len(steps)
+
+
+def in_list(n, heading):
+    """The column of a heading, or of Check, in list n of a client tab."""
+    return letter(LISTS[n] + [*LIST, 'Check'].index(heading))
 
 
 def column(heading, value, skip):
@@ -222,13 +228,13 @@ def build(case=None):
     about = lambda who, what, missing='""': f'XLOOKUP({who},{w("Party")},{w(what)},{missing})'
 
     # every row typed in the client tabs. LIST without Balance, and the Check beside it
-    cols = ['Tab party', 'Tab date', 'Tab description', 'Tab category', 'Tab credit', 'Tab debit', 'Tab paid', 'Tab actual', 'Tab check']
+    cols = ['Tab party', 'Tab date', 'Tab description', 'Tab category', 'Tab credit', 'Tab debit', 'Tab paid', 'Tab actual', 'Tab payee', 'Tab check']
     part = lambda first: or_blank('FILTER({IF(ROW(area)>0,who),%s},LEN(TRIM(%s))>0)' % (
-        ','.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8)),
-        '&'.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7))), len(cols))
+        ','.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8, 9)),
+        '&'.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8))), len(cols))
     listed = f'IFERROR(FILTER({w("Party tab")},{w("Party tab")}<>"",ROW({w("Party tab")})>1),"")'
-    block(cols, f'=ARRAYFORMULA(REDUCE({heads(cols)},{listed},LAMBDA(above,name,IF(name="",above,LET(area,{cell("name", f"A{HEAD + 1}:S")},'
-          f'who,XLOOKUP(name,{w("Party tab")},{w("Party")},""),VSTACK(above,{part(1)},{part(11)}))))))')
+    block(cols, f'=ARRAYFORMULA(REDUCE({heads(cols)},{listed},LAMBDA(above,name,IF(name="",above,LET(area,{cell("name", f"A{HEAD + 1}:{in_list(1, 'Check')}")},'
+          f'who,XLOOKUP(name,{w("Party tab")},{w("Party")},""),VSTACK(above,{part(LISTS[0])},{part(LISTS[1])}))))))')
     beside_tab = lambda name, value: block([name], column(name, f'IF({w("Tab party")}="","",{value})', w('Tab party')))
     way = f'{w("Tab party")}&"|"&TEXT({w("Tab date")},"0")&IF({w("Tab credit")}<>"","|in|","|out|")'
     beside_tab('Same charged', f'{way}&TEXT({number(w("Tab credit"))}+{number(w("Tab debit"))},"0.00")')
@@ -242,10 +248,10 @@ def build(case=None):
     # Material amount is a part of what the client is charged, or of what they paid
     total = f'IF($I:$I="",{number("$E:$E")}+{number("$F:$F")},{number("$I:$I")})'
     share = lambda whole: f'IF(ISNUMBER($K:$K),($K:$K>0)*($K:$K<{whole}),0)'
-    ws['L1'] = '=ARRAYFORMULA(LET(' + ','.join([
+    ws['M1'] = '=ARRAYFORMULA(LET(' + ','.join([
         f'client,{key("$C:$C")}', f'category,{text("$D:$D")}', f'account,{text("$G:$G")}', f'into,{text("$H:$H")}', f'kind,{group("category")}',
         f'same,client&"|"&TEXT($A:$A,"0")&IF($E:$E<>"","|in|","|out|")', f'part,{text("$J:$J")}',
-        'IF(ROW($A:$A)=1,"Check",IF(LEN(TRIM($A:$A&$B:$B&$C:$C&$D:$D&$E:$E&$F:$F&$G:$G&$H:$H&$I:$I&$J:$J&$K:$K))=0,,' + choose(
+        'IF(ROW($A:$A)=1,"Check",IF(LEN(TRIM($A:$A&$B:$B&$C:$C&$D:$D&$E:$E&$F:$F&$G:$G&$H:$H&$I:$I&$J:$J&$K:$K&$L:$L))=0,,' + choose(
             *date_rules('$A:$A'),
             *money_rules('$E:$E', '$F:$F', 'Money in', 'Money out'),
             (f'(client<>"")*NOT(ISNUMBER(XMATCH(client,{w("Party")})))', f'"Choose a client that is in {INFO} and OK there."'),
@@ -272,7 +278,7 @@ def build(case=None):
             last='"OK"') + '))']) + '))'
 
     # ---- the ledger: every good row, wherever it was typed. Credit and Debit are the client's, Moved is what left From and reached To
-    cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material']
+    cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material', 'Payee']
     income, spend, charged = number(e('E')), number(e('F')), number(e('I'))
     client = key(e('C'))
     # Side: the list of the client's tab the row shows in, L, M or B for both. Part decides it, or else the category's group
@@ -285,7 +291,7 @@ def build(case=None):
         e('A'), f'{e("B")}&""', client,
         counts_as(text(e('D')), group(text(e('D'))), f'{e("E")}<>""', f'{client}<>""', text(e('H'))), f'IF({client}="",0,{income})', f'IF({client}="",0,IF({e("I")}="",{spend},{charged}))',
         f'IF({e("F")}="","",{text(e("G"))})', f'IF({e("F")}="",{text(e("G"))},{text(e("H"))})', f'{income}+{spend}',
-        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K'))])
+        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K')), text(e('L'))])
     credit, debit, real, choice = number(w('Tab credit')), number(w('Tab debit')), number(w('Tab actual')), text(w('Tab paid'))
     in_tabs = ','.join([
         w('Tab date'), f'{w("Tab description")}&""', w('Tab party'),
@@ -294,8 +300,8 @@ def build(case=None):
         f'IF({w("Tab debit")}="","",{paid(choice, "B")}&"")', f'IF({w("Tab debit")}="",{paid(choice, "B")}&"",{paid(choice, "C")}&"")',
         f'IF({paid(choice, "B")}="",0,IF({w("Tab actual")}="",{credit}+{debit},{real}))',
         f'IF({w("Tab actual")}="",0,{debit}-{real})', f'IF(ROW({w("Tab date")})>0,"Client tab")',
-        f'IF(ROW({w("Tab date")})>0,"")', f'IF(ROW({w("Tab date")})>0,0)'])
-    block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{{entries}}},LEFT({e("L")},2)="OK")', len(cols)) + ','
+        f'IF(ROW({w("Tab date")})>0,"")', f'IF(ROW({w("Tab date")})>0,0)', text(w('Tab payee'))])
+    block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{{entries}}},LEFT({e("M")},2)="OK")', len(cols)) + ','
           + or_blank(f'FILTER({{{in_tabs}}},LEFT({w("Tab check")},2)="OK")', len(cols)) + '))')
     per_row = lambda name, value: block([name], column(name, f'IF({w("Date")}="",,{value})', w('Date')))
     # the names a row can be given are fixed here, so that renaming them in Categories cannot drop rows from Monthly
@@ -319,13 +325,17 @@ def build(case=None):
     block(['Category month'], column('Category month', f'IF({category}="",0,ROUND('
           f'SUMIF(IF({w("Month")}=Monthly!$B$5,{w("Category")},""),{category},{w("Spent")}),2))', category))
 
+    # names to suggest under Paid to. XMATCH ignores capitals, so a name keeps the way it was first typed
+    payee = w('Payee')
+    block(['Payee list'], f'={{"Payee list";IFERROR(LET(all,FILTER({payee},ROW({payee})>1,{payee}<>""),FILTER(all,XMATCH(all,all)=SEQUENCE(ROWS(all)))),"")}}')
+
     # the right half of Entries: what the client tabs paid or received
     out = f'{w("From")}<>""'
-    ws['M1'] = 'Typed in the client tabs'
-    ws['N1'] = f'=ARRAYFORMULA(VSTACK({heads(SHOWN)},' + or_blank(by_date(
+    ws['N1'] = 'Typed in the client tabs'
+    ws['O1'] = f'=ARRAYFORMULA(VSTACK({heads([*SHOWN, "Paid to"])},' + or_blank(by_date(
         [w('Date'), w('Description'), about(w('Who'), 'Project list'), w('Category'), f'IF({out},"",{w("Moved")})', f'IF({out},{w("Moved")},"")',
-         f'IF({out},{w("From")},{w("To")})', f'IF({out},{w("To")},"")', f'IF({w("Margin")}=0,"",{w("Debit")})'],
-        w, f'{w("Typed in")}="Client tab"', f'({w("From")}<>"")+({w("To")}<>"")'), len(SHOWN)) + '))'
+         f'IF({out},{w("From")},{w("To")})', f'IF({out},{w("To")},"")', f'IF({w("Margin")}=0,"",{w("Debit")})', w('Payee')],
+        w, f'{w("Typed in")}="Client tab"', f'({w("From")}<>"")+({w("To")}<>"")'), len(SHOWN) + 1) + '))'
 
     # ---- Categories, Real balance
     ws = tabs['Categories']
@@ -374,7 +384,7 @@ def build(case=None):
     style(tabs, W, [*clients, TEMPLATE])
     if case:
         fill(tabs, case, clients)
-        test_tab(wb.create_sheet('Test', 0), case)
+        test_tab(wb.create_sheet('Test', 0), case, W)
     return wb
 
 
@@ -422,8 +432,8 @@ def account_tab(ws, acc, w, about, opening, opening_day, balance):
 
 
 def info_tab(ws, w, side):
-    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!L1', 'Entries!N1', f'T{INFO_HEAD}', 'Categories!C1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
-    rows = {'Entries': '(COUNTIF(Entries!L:L,"?*")-1-COUNTIF(Entries!L:L,"OK*"))',
+    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', f'T{INFO_HEAD}', 'Categories!C1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
+    rows = {'Entries': '(COUNTIF(Entries!M:M,"?*")-1-COUNTIF(Entries!M:M,"OK*"))',
             'client tabs': f'(COUNTIF({w("Tab party")},"#*")-COUNTIF({w("Tab check")},"OK*"))',
             INFO: f'(COUNTIF(T{INFO_HEAD}:T{END},"?*")-1-COUNTIF(T{INFO_HEAD}:T{END},"OK*"))',
             'Categories': '(COUNTIF(Categories!C:C,"?*")-1-COUNTIF(Categories!C:C,"OK*"))',
@@ -467,22 +477,26 @@ def client_tab(ws, w, about, group, paid):
     who = f'LET(chosen,$B$3,{key("chosen")})'
     name, known = about(who, 'Party name'), f'(LEN($B$3)>0)*ISNUMBER(XMATCH({who},{w("Party")}))'
     ws['A1'] = f'=IF({known},{name}&" Execution expenses","Execution expenses")'
-    ws['K1'] = f'=IF({known},{name}&" Material expenses","Material expenses")'
-    ws['U1'], ws['AD1'], ws['AM1'] = 'Labour and execution, typed in Entries', 'Material, typed in Entries', 'Typed in Entries'
+    ws[f'{letter(LISTS[1])}1'] = f'=IF({known},{name}&" Material expenses","Material expenses")'
+    for start, what in zip(LISTS[2:], ['Labour and execution, typed in Entries', 'Material, typed in Entries', 'Typed in Entries']):
+        ws[f'{letter(start)}1'] = what
     area = lambda c: f'${c}${HEAD}:${c}${END}'
     counted = f'SUMIF({w("Tab party")},{who},{w("Tab credit")})+SUMIF({w("Tab party")},{who},{w("Tab debit")})'
-    red = '+'.join(f'COUNTIF({area(c)},"?*")-1-COUNTIF({area(c)},"OK*")' for c in 'IS')
-    unpaid = '+'.join(f'COUNTIF({area(c)},"{NO_ACCOUNT}")' for c in 'IS')
+    checks = [in_list(n, 'Check') for n in (0, 1)]
+    red = '+'.join(f'COUNTIF({area(c)},"?*")-1-COUNTIF({area(c)},"OK*")' for c in checks)
+    unpaid = '+'.join(f'COUNTIF({area(c)},"{NO_ACCOUNT}")' for c in checks)
+    amounts = [in_list(n, h) for n in (0, 1) for h in ('Credit', 'Debit')]
+    typed_in = ','.join(map(area, amounts))
     # shortcut: a tab cannot read its own name, so it compares its amounts with those gathered for the project. An exact copy
     # of a client's tab passes until something in it changes; only a script could tell them apart
-    below = f'COUNT(INDIRECT("D{HEAD + 1}:E"),INDIRECT("N{HEAD + 1}:O"))>COUNT({area("D")},{area("E")},{area("N")},{area("O")})'
+    below = 'COUNT(' + ','.join(f'INDIRECT("{a}{HEAD + 1}:{b}")' for a, b in (amounts[:2], amounts[2:])) + f')>COUNT({typed_in})'
     ws['A2'] = '=' + choose(
         ('$B$3=""', '"Choose the project below. Nothing typed here counts until then."'),
         (f'({known})=0', f'"This project is not in {INFO}, or is not OK there."'),
-        ('+'.join(f'ISERROR({c}{HEAD})' for c in ('F', 'I', 'P', 'S', 'U', 'AD', 'AM')) + '>0', '"Something was typed over an automatic column. Undo it, or clear those cells below the heading."'),
+        ('+'.join(f'ISERROR({c}{HEAD})' for c in [in_list(n, h) for n in (0, 1) for h in ('Balance', 'Check')] + [letter(s) for s in LISTS[2:]]) + '>0', '"Something was typed over an automatic column. Undo it, or clear those cells below the heading."'),
         (below, f'"Rows below row "&ROW($A${HEAD})+ROWS({area("A")})-1&" are not counted. Insert rows higher up in the list and move them there."'),
         (f'{about(who, "Party tab")}=""', f'"Not linked yet. If this stays for a minute, write the exact name of this tab in {INFO} under Tab name. Until then, rows typed here are not counted."'),
-        (f'ABS(SUM({area("D")},{area("E")},{area("N")},{area("O")})-({counted}))>0.004',
+        (f'ABS(SUM({typed_in})-({counted}))>0.004',
          f'"Not linked yet. If this stays for a minute, write the exact name of this tab in {INFO} under Tab name. Until then, rows typed here are not counted."'),
         (f'{red}>0', f'"Red rows left out until they are fixed: "&({red})&"."'),
         (f'{unpaid}>0', f'"The accounts are not complete. Rows with no Paid from: "&({unpaid})&"."'),
@@ -501,32 +515,34 @@ def client_tab(ws, w, about, group, paid):
     for r, (h, f) in enumerate([('Money left', f'{mine("Credit")}-{mine("Debit")}'), ('Margin so far', mine('Margin')), ('Fee taken', mine('Fee'))], 6):
         ws[f'G{r}'], ws[f'H{r}'] = h, show(f)
     ws['G5'], ws['H5'] = 'Everything, with Entries', 'Amount'
-    # what the client is charged in each part: the list typed here and the one from Entries (Y and AH are their Debit)
+    # what the client is charged in each part: the list typed here and the one from Entries
     # a fee the firm takes is typed in these lists too, but it is not spent on either
-    for r, (h, cat, typed, paid_from, check, linked) in enumerate([('Spent on labour', 'C', 'E', 'G', 'I', 'Y'), ('Spent on material', 'M', 'O', 'Q', 'S', 'AH')], 9):
+    for r, (h, n) in enumerate([('Spent on labour', 0), ('Spent on material', 1)], 9):
+        cat, typed, paid_from, check = (in_list(n, x) for x in ('Category', 'Debit', 'Paid from', 'Check'))
+        linked = in_list(n + 2, 'Debit')
         moved = ''.join(f',{area(paid_from)},"<>{name}"' for name, (_, into) in PAID.items() if into)
         ws[f'G{r}'], ws[f'H{r}'] = h, show(f'SUMIFS({area(typed)},{area(check)},"OK*",{area(cat)},"<>{FEE}"{moved})+SUM({area(linked)})')
-    for c, h in zip('KLMN', ['Instalments', 'Description', 'For', 'Amount']):
+    for c, h in zip('LMNO', ['Instalments', 'Description', 'For', 'Amount']):
         ws[f'{c}5'] = h
     this = f'(LEN($B$3)>0)*({w("Who")}={who})'
-    ws['K6'] = '=ARRAYFORMULA(IFERROR(' + by_date([w('Date'), w('Description'), w('Category'), w('Credit')], w, this, f'{w("Group")}="Client receipt"',
+    ws['L6'] = '=ARRAYFORMULA(IFERROR(' + by_date([w('Date'), w('Description'), w('Category'), w('Credit')], w, this, f'{w("Group")}="Client receipt"',
                                                   f'{w("Credit")}>0', latest=8) + ',""))'
-    ws['O5'] = f'=IF(COUNTIFS({w("Who")},{who},{w("Group")},"Client receipt",{w("Credit")},">0")>8,"The last 8. All are in the total.","")'
+    ws['P5'] = f'=IF(COUNTIFS({w("Who")},{who},{w("Group")},"Client receipt",{w("Credit")},">0")>8,"The last 8. All are in the total.","")'
 
-    for c, h in (('A', 'Labour and execution'), ('K', 'Material'), ('U', 'Labour and execution from Entries'), ('AD', 'Material from Entries')):
-        ws[f'{c}{HEAD - 1}'] = f'{h} (Balance is for this list only)'
-    ws[f'AM{HEAD - 1}'] = 'All rows typed in Entries for this client'
-    for start in (1, 11):
-        c = [letter(start + i) for i in range(9)]
+    for start, h in zip(LISTS, ['Labour and execution', 'Material', 'Labour and execution from Entries', 'Material from Entries']):
+        ws[f'{letter(start)}{HEAD - 1}'] = f'{h} (Balance is for this list only)'
+    ws[f'{letter(LISTS[4])}{HEAD - 1}'] = 'All rows typed in Entries for this client'
+    for start in LISTS[:2]:
+        c = [letter(start + i) for i in range(len(LIST) + 1)]
         for col, h in zip(c, LIST):
             if h != 'Balance':
                 ws[f'{col}{HEAD}'] = h
-        day, what, cat, credit, debit, total, choice, actual, check = map(area, c)
+        day, what, cat, credit, debit, total, choice, actual, payee, check = map(area, c)
         came = f'({credit}<>"")*(paid<>"No payment")'
         ws[f'{c[5]}{HEAD}'] = running('Balance', day, f'LEFT({check},2)="OK"', credit, debit)
-        ws[f'{c[8]}{HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
+        ws[f'{c[-1]}{HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
             f'category,{text(cat)}', f'paid,{text(choice)}', f'kind,{group("category")}', f'account,{paid("paid", "B")}&""', f'into,{paid("paid", "C")}&""',
-            f'IF(ROW({day})=MIN(ROW({day})),"Check",IF(LEN(TRIM({"&".join([day, what, cat, credit, debit, choice, actual])}))=0,,' + choose(
+            f'IF(ROW({day})=MIN(ROW({day})),"Check",IF(LEN(TRIM({"&".join([day, what, cat, credit, debit, choice, actual, payee])}))=0,,' + choose(
                 *date_rules(day),
                 *money_rules(credit, debit, 'Credit', 'Debit'),
                 (f'(paid<>"")*ISNA(XMATCH(paid,Lists!$A$2:$A${len(PAID) + 1}))', '"Choose Paid from in the list."'),
@@ -552,13 +568,13 @@ def client_tab(ws, w, about, group, paid):
     labour = lambda c: f'{w(c)}-{both}*({w(c)}>0)*{w("Material")}'
     material = lambda c: f'IF({both},IF({w(c)}>0,{w("Material")},0),{w(c)})'
     paid_from = f'IF({w("From")}="",{w("To")},{w("From")}&IF({w("To")}="",""," to "&{w("To")}))'
-    for col, side, amount in (('U', 'L', labour), ('AD', 'M', material), ('AM', None, w)):
+    for start, side, amount in zip(LISTS[2:], ('L', 'M', None), (labour, material, w)):
         actual = f'IF({w("Margin")}=0,"",{w("Moved")})' if side is None else f'IF(({w("Margin")}=0)+{both},"",{w("Moved")})'
         wanted = [this, f'{w("Typed in")}="Entries"', *([f'({w("Side")}="{side}")+{both}'] if side else [])]
-        rows = by_date([w('Date'), w('Description'), w('Category'), blank_zero(amount('Credit')), blank_zero(amount('Debit')), paid_from, actual], w, *wanted)
-        ws[f'{col}{HEAD}'] = (f'=ARRAYFORMULA(VSTACK({{{",".join(chr(34) + h + chr(34) for h in LIST)}}},LET(lines,{or_blank(rows, 7)},'
+        rows = by_date([w('Date'), w('Description'), w('Category'), blank_zero(amount('Credit')), blank_zero(amount('Debit')), paid_from, actual, w('Payee')], w, *wanted)
+        ws[f'{letter(start)}{HEAD}'] = (f'=ARRAYFORMULA(VSTACK({{{",".join(chr(34) + h + chr(34) for h in LIST)}}},LET(lines,{or_blank(rows, len(LIST) - 1)},'
                               f'total,ROUND(SCAN(0,{number("INDEX(lines,,4)")}-{number("INDEX(lines,,5)")},LAMBDA(so_far,change,so_far+change)),2),'
-                              f'HSTACK(CHOOSECOLS(lines,1,2,3,4,5),IF(INDEX(lines,,1)="","",total),CHOOSECOLS(lines,6,7)))))')
+                              f'HSTACK(CHOOSECOLS(lines,1,2,3,4,5),IF(INDEX(lines,,1)="","",total),CHOOSECOLS(lines,6,7,8)))))')
 
 
 def monthly_tab(ws, w):
@@ -673,32 +689,36 @@ def style(tabs, W, clients):
     categories = f'Workings!${W["Category list"]}$2:${W["Category list"]}${END}'
     months = f'Workings!${W["Months"]}$2:${W["Months"]}$199'
     accounts = 'Lists!$D$2:$D$4'
+    payees = f'Workings!${W["Payee list"]}$2:${W["Payee list"]}${END}'
+    new_name = 'A new name is fine.'
 
     ws, last = tabs['Entries'], ROWS + 1
-    body(ws, range(2, last + 1), range(1, 13), {1: DAY, 5: MONEY, 6: MONEY, 9: MONEY, 11: MONEY}, range(1, 12))
-    body(ws, range(2, last + 1), range(14, 23), {14: DAY, 18: MONEY, 19: MONEY, 22: MONEY})
-    widths(ws, 13, 32, 24, 20, 14, 14, 11, 11, 14, 20, 16, 44, 13, 13, 32, 24, 20, 14, 14, 11, 11, 14)
+    body(ws, range(2, last + 1), range(1, 14), {1: DAY, 5: MONEY, 6: MONEY, 9: MONEY, 11: MONEY}, range(1, 13))
+    body(ws, range(2, last + 1), range(15, 25), {15: DAY, 19: MONEY, 20: MONEY, 23: MONEY})
+    widths(ws, 13, 32, 24, 20, 14, 14, 11, 11, 14, 20, 16, 18, 44, 13, 13, 32, 24, 20, 14, 14, 11, 11, 14, 18)
+    pick(ws, f'L2:L{last}', payees, new_name, strict=False)
     pick(ws, f'J2:J{last}', f'"{",".join(PARTS)}"', f'Choose {", ".join(PARTS)}, or leave it blank.')
     pick(ws, f'C2:C{last}', projects, f'Add the client in {INFO} first.')
     pick(ws, f'D2:D{last}', categories, 'Not in the Categories tab.', strict=False)
     pick(ws, f'G2:H{last}', accounts, 'Choose Current, Savings or Cash.')
-    mark(ws, 'A', 'L', (2, last), 'L')
-    header(ws, 1, last=12), header(ws, 1, 13, 13, 'FFFFFF'), header(ws, 1, 14, 22, 'CFE2F3')
+    mark(ws, 'A', 'M', (2, last), 'M')
+    header(ws, 1, last=13), header(ws, 1, 14, 14, 'FFFFFF'), header(ws, 1, 15, 24, 'CFE2F3')
     ws.freeze_panes = 'A2'
 
     rows = range(HEAD + 1, END + 1)
     for name in clients:
         ws = tabs[name]
-        size = (13, 28, 20, 14, 14, 15, 18, 14, 36)
-        widths(ws, *size, 3, *size, 3, *size[:8], 3, *size[:8], 3, *size[:8])
-        for a, b in (('A1', 'I1'), ('K1', 'S1'), ('U1', 'AB1'), ('AD1', 'AK1'), ('AM1', 'AT1')):
-            ws.merge_cells(f'{a}:{b}')
+        size = (13, 28, 20, 14, 14, 15, 18, 14, 18, 36)
+        widths(ws, *size, 3, *size, 3, *size[:9], 3, *size[:9], 3, *size[:9])
+        titles = [f'{letter(start)}1' for start in LISTS]
+        for n, a in enumerate(titles):
+            ws.merge_cells(f'{a}:{in_list(n, "Check" if n < 2 else LIST[-1])}1')
             ws[a].fill, ws[a].alignment = fill(PEACH), Alignment(horizontal='center', vertical='center')
-        title(ws, 'A1', 'K1', 'U1', 'AD1', 'AM1')
+        title(ws, *titles)
         ws['A3'].font, ws['B3'].font, ws['B3'].fill, ws['C3'].font = bold, bold, fill(TYPED), soft
         pick(ws, 'B3', projects, f'Add the project in {INFO} first.')
-        header(ws, 5, 2, 8), header(ws, 5, 11, 14)
-        ws['O5'].font = soft
+        header(ws, 5, 2, 8), header(ws, 5, 12, 15)
+        ws['P5'].font = soft
         body(ws, range(6, 10), range(2, 9), {c: MONEY for c in (4, 5, 6, 8)})
         for r in range(6, 10):
             for c, colour in (('D', 'CFE2F3'), ('E', 'B6D7A8'), ('F', 'EA9999')):
@@ -706,18 +726,20 @@ def style(tabs, W, clients):
         for cell in ('B9', 'D9', 'E9', 'F9', 'G6', 'H6'):
             ws[cell].font = bold
         ws.conditional_formatting.add('H6', FormulaRule(formula=['AND(ISNUMBER($H$6),$H$6<0)'], fill=red))
-        body(ws, range(6, 14), range(11, 15), {11: DAY, 14: MONEY})
+        body(ws, range(6, 14), range(12, 16), {12: DAY, 15: MONEY})
         body(ws, [10], range(7, 9), {8: MONEY})
-        for c in ('A', 'K', 'U', 'AD', 'AM'):
-            ws[f'{c}{HEAD - 1}'].font = bold
-        for start, end in ((1, 9), (11, 19), (21, 28), (30, 37), (39, 46)):
-            typed = {start + i for i in (0, 1, 2, 3, 4, 6, 7)} if end < 21 else ()
+        for n, start in enumerate(LISTS):
+            ws[f'{letter(start)}{HEAD - 1}'].font = bold
+            end = start + len(LIST) - (n > 1)  # a typed list has its Check after it
+            typed = {start + i for i, h in enumerate(LIST) if h != 'Balance'} if n < 2 else ()
             body(ws, rows, range(start, end + 1), {start: DAY, **{start + i: MONEY for i in (3, 4, 5, 7)}}, typed)
-            header(ws, HEAD, start, end, PEACH if end < 21 else 'CFE2F3')
-        for a, b, cat, choice, check in (('A', 'I', 'C', 'G', 'I'), ('K', 'S', 'M', 'Q', 'S')):
+            header(ws, HEAD, start, end, PEACH if n < 2 else 'CFE2F3')
+        for n in (0, 1):
+            a, cat, choice, to, check = (in_list(n, h) for h in ('Date', 'Category', 'Paid from', 'Paid to', 'Check'))
+            pick(ws, f'{to}{rows[0]}:{to}{END}', payees, new_name, strict=False)
             pick(ws, f'{cat}{rows[0]}:{cat}{END}', categories, 'Not in the Categories tab.', strict=False)
             pick(ws, f'{choice}{rows[0]}:{choice}{END}', f'Lists!$A$2:$A${len(PAID) + 1}', 'Choose Paid from in the list.')
-            mark(ws, a, b, rows, check)
+            mark(ws, a, check, rows, check)
 
     for acc in ACCOUNTS:
         ws, cash = tabs[acc], acc == 'Cash'
@@ -814,7 +836,7 @@ def fill(tabs, case, clients):
         put(tabs['Entries'], r, enumerate(ENTRY, 1), row)
     for name, lists in case['tabs'].items():
         tabs[name]['B3'] = clients[name]
-        for start, rows in zip((1, 11), lists):
+        for start, rows in zip(LISTS, lists):
             for r, row in enumerate(rows, HEAD + 1):
                 put(tabs[name], r, [(start + i, h) for i, h in enumerate(LIST) if h != 'Balance'], row)
     for r, row in enumerate(case['projects'], INFO_HEAD + 1):
@@ -824,7 +846,7 @@ def fill(tabs, case, clients):
     tabs['Monthly']['B4'] = datetime.datetime.strptime(case['month'], '%Y-%m')
 
 
-def test_tab(ws, case):
+def test_tab(ws, case, W):
     """Each line compares one figure from cases.py with the cell that shows it."""
     ws.append(['Differences', '=SUM(D3:D29999)', '=COUNT(B3:B29999)&" checks"'])
     ws.append(['What', 'Expected', 'Sheet', 'Different', 'Row says'])
@@ -839,10 +861,10 @@ def test_tab(ws, case):
         for r, state in enumerate(results, first):
             cell = f'{quoted(tab)}!{col}{r}'
             check(f'{what} row {r}', state, f'IF({cell}="","",IF(LEFT({cell},2)<>"OK",0,IF(LEN({cell})=2,1,2)))', f'={cell}')
-    ok_rows('Entries', 'Entries', 'L', 2, at['entries'])
+    ok_rows('Entries', 'Entries', 'M', 2, at['entries'])
     for name, lists in at['tabRows'].items():
-        for col, results in zip('IS', lists):
-            ok_rows(name, name, col, HEAD + 1, results)
+        for n, results in enumerate(lists):
+            ok_rows(name, name, in_list(n, 'Check'), HEAD + 1, results)
     for (name, value), c in zip(at['top'].items(), 'ABCDEF'):
         check(name, value, f"'{INFO}'!{c}5")
     ok_rows(INFO, INFO, 'T', INFO_HEAD + 1, at['projectRows'])
@@ -853,13 +875,15 @@ def test_tab(ws, case):
             check(f'{number_} {name}', page[name], f"INDEX('{INFO}'!{c}{INFO_HEAD}:{c}{END},XMATCH(\"{number_}\",ARRAYFORMULA('{INFO}'!A{INFO_HEAD}:A{END}&\"\")))")
     for name, page in at['tabs'].items():
         t = f'{quoted(name)}!'
-        for what, f in dict(quoted='D9', received='E9', toCome='F9', left='H6', margin='H7', fee='H8', instalments=f'SUM({t}N6:N13)',
-                            work=f'SUM({t}F{HEAD}:F{END})', material=f'SUM({t}P{HEAD}:P{END})',
-                            linked=f'COUNT({t}AM{HEAD}:AM{END})', linkedBalances=f'SUM({t}AR{HEAD}:AR{END})',
-                            linkedPaid=f'COUNT({t}AT{HEAD + 1}:AT{END})', labourSpent='H9', materialSpent='H10',
-                            labourLinked=f'COUNT({t}U{HEAD}:U{END})', labourBalances=f'SUM({t}Z{HEAD}:Z{END})',
-                            labourPaid=f'COUNT({t}AB{HEAD + 1}:AB{END})', materialLinked=f'COUNT({t}AD{HEAD}:AD{END})',
-                            materialBalances=f'SUM({t}AI{HEAD}:AI{END})', materialPaid=f'COUNT({t}AK{HEAD + 1}:AK{END})').items():
+        def down(n, heading, below=0):
+            c = in_list(n, heading)
+            return f'{t}{c}{HEAD + below}:{c}{END}'
+        figures = dict(quoted='D9', received='E9', toCome='F9', left='H6', margin='H7', fee='H8', instalments=f'SUM({t}O6:O13)',
+                       work=f'SUM({down(0, "Balance")})', material=f'SUM({down(1, "Balance")})', labourSpent='H9', materialSpent='H10')
+        for key, n in (('labour', 2), ('material', 3), ('linked', 4)):
+            figures.update({'linked' if n == 4 else f'{key}Linked': f'COUNT({down(n, "Date")})', f'{key}Balances': f'SUM({down(n, "Balance")})',
+                            f'{key}Paid': f'COUNT({down(n, "Actually paid", 1)})', f'{key}Names': f'COUNTIF({down(n, "Paid to")},"?*")-1'})
+        for what, f in figures.items():
             check(f'{name} {what}', page[what], f if '(' in f else t + f)
         check(f'{name} message', 1, f'IF(LEFT({t}A2,{len(page["says"])})="{page["says"]}",1,0)', f'={t}A2')
     for acc, page in at['accounts'].items():
@@ -870,8 +894,10 @@ def test_tab(ws, case):
         r = ACCOUNTS.index(acc) + 2
         if page['difference'] is not None:
             check(f'{acc} difference', page['difference'], f"'Real balance'!G{r}")
-    check('Rows from client tabs in Entries', at['shownInEntries'], 'COUNT(Entries!N:N)')
-    check('Their money in less money out', at['shownNet'], 'SUM(Entries!R:R)-SUM(Entries!S:S)')
+    check('Rows from client tabs in Entries', at['shownInEntries'], 'COUNT(Entries!O:O)')
+    check('Their money in less money out', at['shownNet'], 'SUM(Entries!S:S)-SUM(Entries!T:T)')
+    check('Their rows with a Paid to', at['shownNames'], 'COUNTIF(Entries!X:X,"?*")-1')
+    check('Names to suggest', at['payees'], f'COUNTIF(Workings!{W["Payee list"]}:{W["Payee list"]},"?*")-1')
     for r, month in enumerate(at['trend'], 8):
         for c, name in zip('BCDEFG', ('moneyIn', 'moneyOut', 'Projects', 'Company', 'Personal', UNSORTED)):
             check(f'{month["month"]} {name}', month[name], f'Monthly!{c}{r}')
@@ -897,20 +923,22 @@ def finish(sheets, extra=()):
             requests.append({'appendDimension': {'sheetId': sheets[name][0], 'dimension': 'ROWS', 'length': rows - sheets[name][1]}})
     if sheets['Entries'][1] < ROWS + 1:
         for kind in ('FORMAT', 'DATA_VALIDATION'):
-            requests.append({'copyPaste': {'source': area('Entries', 1, 2, 0, 22), 'pasteType': 'PASTE_' + kind,
-                                           'destination': area('Entries', 2, ROWS + 1, 0, 22)}})
+            requests.append({'copyPaste': {'source': area('Entries', 1, 2, 0, 24), 'pasteType': 'PASTE_' + kind,
+                                           'destination': area('Entries', 2, ROWS + 1, 0, 24)}})
     for name in ACCOUNTS:
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, 8), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, 8)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
     fixed = {HOME, 'Entries', INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
-    locked = [area('Entries', 0, 1), area('Entries', 1, None, 11), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
+    locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 18), (19, 20))),
               *(area(name) for name in (*ACCOUNTS, 'Help', 'Workings', 'Lists'))]
     protect = [{'range': r} for r in locked] + [{'range': area('Monthly'), 'unprotectedRanges': [area('Monthly', 3, 4, 1, 2)]}]
     for name in sheets:
         if name not in fixed:  # a client tab: only the project and the two lists are typed
-            typed = [area(name, 2, 3, 1, 2), *(area(name, HEAD, None, a, b) for a, b in ((0, 5), (6, 8), (10, 15), (16, 18)))]
+            balance = LIST.index('Balance')  # typed on both sides of it
+            typed = [area(name, 2, 3, 1, 2), *(area(name, HEAD, None, start - 1 + a, start - 1 + b)
+                                               for start in LISTS[:2] for a, b in ((0, balance), (balance + 1, len(LIST))))]
             protect.append({'range': area(name), 'unprotectedRanges': typed})
     return requests + [{'addProtectedRange': {'protectedRange': {**p, 'warningOnly': True}}} for p in protect]
 

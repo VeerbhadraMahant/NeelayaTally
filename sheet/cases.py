@@ -85,6 +85,7 @@ def read(row, in_tab, client, known, real):
         charged, moved = (debit, paise(other)) if in_tab else (paise(other), debit)
     return dict(day=day, what=row.get('Description') or '', client=client, category=category, group=group,
                 credit=credit if client else 0, debit=charged if client else 0,
+                payee=' '.join(str(row.get('Paid to') or '').split()),
                 out=account if debit else None, into=into if debit else account, moved=moved if account else 0,
                 margin=charged - moved if not blank(other) else 0, in_tab=in_tab, is_credit=credit > 0,
                 state=2 if remark else 1, unpaid=in_tab and not choice, side=side, share=share)
@@ -178,10 +179,10 @@ def solve(name, entries, tabs, projects, real, month):
         parts = {}
         for key, rows, typed in (('labour', labour, typed_spent[0]), ('material', stuff, typed_spent[1])):
             parts.update({f'{key}Linked': len(rows), f'{key}Balances': running_sum(rows), f'{key}Paid': sum(m['margin'] != 0 and m['side'] != 'B' for m in rows),
-                          f'{key}Spent': rupees(typed + total(rows, lambda m: m['debit']))})
+                          f'{key}Spent': rupees(typed + total(rows, lambda m: m['debit'])), f'{key}Names': sum(bool(m['payee']) for m in rows)})
         tab_pages[tab] = {**parts, **{k: pages[no][k] for k in ('quoted', 'received', 'toCome', 'left', 'margin', 'fee')},
                           'instalments': rupees(sum(instalments[-8:])), 'work': running_sum(work), 'material': running_sum(material),
-                          'linked': len(linked), 'linkedBalances': running_sum(linked), 'linkedPaid': sum(m['margin'] != 0 for m in linked),
+                          'linked': len(linked), 'linkedNames': sum(bool(m['payee']) for m in linked), 'linkedBalances': running_sum(linked), 'linkedPaid': sum(m['margin'] != 0 for m in linked),
                           'says': f'Red rows left out until they are fixed: {reds}.' if reds else f'The accounts are not complete. Rows with no Paid from: {unpaid}.' if unpaid else 'Every row is OK.'}
 
     def spent(rows):
@@ -204,18 +205,18 @@ def solve(name, entries, tabs, projects, real, month):
         tabs=tab_pages, accounts=accounts, trend=trend, categories={c: v for c, v in categories.items() if v},
         top={**{f'{a} balance now': accounts[a]['now'] for a in ACCOUNTS}, 'All accounts': rupees(everything),
              'Money left for all clients': rupees(clients), "Firm's own money": rupees(everything - clients)},
-        shownInEntries=len(moved_in_tabs), shownNet=rupees(total(moved_in_tabs, signed))))
+        shownInEntries=len(moved_in_tabs), shownNames=sum(bool(m['payee']) for m in moved_in_tabs), payees=len({m['payee'].upper() for m in ledger if m['payee']}), shownNet=rupees(total(moved_in_tabs, signed))))
 
 
-def in_tab(date, what, category, credit, debit, paid, actual=None):
-    return {k: v for k, v in zip(('Date', 'Description', 'Category', 'Credit', 'Debit', 'Paid from', 'Actually paid'),
-                                 (serial(date), what, category, credit, debit, paid, actual)) if v is not None}
+def in_tab(date, what, category, credit, debit, paid, actual=None, to=None):
+    return {k: v for k, v in zip(('Date', 'Description', 'Category', 'Credit', 'Debit', 'Paid from', 'Actually paid', 'Paid to'),
+                                 (serial(date), what, category, credit, debit, paid, actual, to)) if v is not None}
 
 
-def in_entries(date, what, client, category, money_in, money_out, account, to=None, charged=None, part=None, material=None):
+def in_entries(date, what, client, category, money_in, money_out, account, to=None, charged=None, part=None, material=None, payee=None):
     return {k: v for k, v in zip(('Date', 'Description', 'Client', 'Category', 'Money in', 'Money out', 'Account', 'To account', 'Charged to client',
-                                  'Part', 'Material amount'),
-                                 (serial(date), what, client, category, money_in, money_out, account, to, charged, part, material)) if v is not None}
+                                  'Part', 'Material amount', 'Paid to'),
+                                 (serial(date), what, client, category, money_in, money_out, account, to, charged, part, material, payee)) if v is not None}
 
 
 def patterns():
@@ -315,6 +316,8 @@ def made_up(seed, entries, clients, per_list):
     day = lambda: rnd.randint(serial('2026-06-02'), serial('2027-05-28'))
     amount = lambda: rnd.randint(1, 9_000_000) / 100
     names = lambda *groups: [c for c in GROUP if GROUP[c] in groups]
+    # the same name in two spellings, and one with a pattern character
+    paid_to = lambda: {'Paid to': rnd.choice(['Ram', 'ram ', 'Sita', 'Shop One', 'Shop *', 'Vendor A'])} if rnd.random() < 0.6 else {}
     projects = [{'Project No': f'R{i}', 'Client Name': f'Sample client {i}', 'Status': rnd.choice(['Active', 'Closed']), 'Tab name': f'R{i} Sample',
                  'Design': rnd.choice([None, amount()]), 'Execution': amount(), 'Project': amount()} for i in range(1, clients + 1)]
     projects += [{'Project No': 'R1', 'Client Name': 'Number used twice'}, {'Project No': 'two words'}, {'Client Name': 'No number'},
@@ -331,7 +334,7 @@ def made_up(seed, entries, clients, per_list):
         return row
 
     def tab_row():
-        row = {'Date': day(), 'Description': 'made up'}
+        row = {'Date': day(), 'Description': 'made up', **paid_to()}
         kind = rnd.random()
         if kind < 0.2:
             row.update({'Credit': amount(), 'Category': rnd.choice(RECEIPTS), 'Paid from': rnd.choice(ACCOUNTS)})
@@ -355,7 +358,7 @@ def made_up(seed, entries, clients, per_list):
             ('Actually paid', 3), ('Actually paid', -3), ('Actually paid', 'x')]).items() if v is not None}
 
     def entry_row():
-        row = {'Date': day(), 'Description': 'made up', 'Account': rnd.choice(ACCOUNTS)}
+        row = {'Date': day(), 'Description': 'made up', 'Account': rnd.choice(ACCOUNTS), **paid_to()}
         who = rnd.choice([f'R{i} Sample client {i}' for i in range(1, clients + 1)] + ['7 No tab', 'r1'])
         kind = rnd.random()
         if kind < 0.15:
@@ -399,9 +402,9 @@ def move(row, client, part):
     """A client tab's row as it would be typed in Entries. Part keeps it in the list it came from."""
     account, into = PAID[row['Paid from']]
     paid, actual = row.get('Debit'), row.get('Actually paid')
-    return dict(zip(('Date', 'Description', 'Client', 'Category', 'Money in', 'Money out', 'Account', 'To account', 'Charged to client', 'Part'),
+    return dict(zip(('Date', 'Description', 'Client', 'Category', 'Money in', 'Money out', 'Account', 'To account', 'Charged to client', 'Part', 'Paid to'),
                     (row.get('Date'), row.get('Description'), client, row.get('Category'), row.get('Credit'),
-                     paid if actual is None else actual, account, into, None if actual is None else paid, part)))
+                     paid if actual is None else actual, account, into, None if actual is None else paid, part, row.get('Paid to'))))
 
 
 def swapped(entries, tabs, projects, real, month):
