@@ -65,7 +65,7 @@ HEAD, INFO_HEAD, END = 15, 8, 1000  # the heading row of a client tab's lists, o
 
 INK, PEACH, LINE, SOFT, TYPED = '000000', 'F9CB9C', 'D9D9D9', '666666', 'FFF9E8'
 DAY, MONTH = 'dd-mmm-yyyy', 'mmm yyyy'
-# shortcut: only amounts above zero get lakh commas, a format allows two conditions; set File > Settings > Locale to India for the rest
+# shortcut: only amounts above zero get lakh commas, a format allows two conditions; the India locale would give the rest but is Hindi
 MONEY = r'[>=10000000]##\,##\,##\,##0.00;[>=100000]##\,##\,##0.00;#,##0.00'
 thin = Side(style='thin', color=LINE)
 

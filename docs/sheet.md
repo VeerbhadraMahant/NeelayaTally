@@ -26,7 +26,8 @@ sheet designs. The sheet itself is never committed here.
    with this spreadsheet and to show boxes over it. They choose their account and Allow, then press again. If Google says the
    app is not verified, it is this sheet's own script: Advanced, then continue. This cannot be skipped. A browser signed in
    to several Google accounts at once can stop the boxes from loading; use a window with one account.
-5. File > Settings > Locale > India shows every amount with lakh commas. The API refuses that locale, so it is done by hand.
+5. Leave File > Settings > Locale as United Kingdom. Plain "India" in that list is the Hindi locale: month names turn Hindi.
+   Amounts above zero still get lakh commas from the sheet's own format; a negative lakh shows as -150,000.00.
 6. Real balance: type the opening balance and date of each account. Then add the clients with the New client button.
 
 ## Check it
