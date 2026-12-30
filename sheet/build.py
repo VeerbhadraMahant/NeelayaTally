@@ -1141,7 +1141,7 @@ def finish(sheets, extra=()):
         box = dict(sheetId=sheets[name][0], startRowIndex=first, endRowIndex=last, startColumnIndex=left, endColumnIndex=right)
         return {k: v for k, v in box.items() if v is not None}
     requests = [{'updateSpreadsheetProperties': {'properties': {'locale': 'en_GB', 'timeZone': 'Asia/Kolkata'}, 'fields': 'locale,timeZone'}}]
-    for name, rows in (('Entries', ROWS + 1), (PLAN, PLAN_END), ('Workings', STEPS + 1), *((name, STEPS + 1) for name in ACCOUNTS)):
+    for name, rows in (('Entries', ROWS + 1), (PLAN, PLAN_END), (PEOPLE, STEPS + 1), ('Workings', STEPS + 1), *((name, STEPS + 1) for name in ACCOUNTS)):
         if sheets[name][1] < rows:
             requests.append({'appendDimension': {'sheetId': sheets[name][0], 'dimension': 'ROWS', 'length': rows - sheets[name][1]}})
     if sheets['Entries'][1] < ROWS + 1:
@@ -1154,8 +1154,8 @@ def finish(sheets, extra=()):
                                        'destination': area(PLAN, PLAN_HEAD + 1, PLAN_END, 0, 10)}})
     requests.append({'setDataValidation': {'range': lines(4, 5), 'rule': {'condition': {'type': 'BOOLEAN'}}}})  # the Done tick boxes
     requests.append({'setBasicFilter': {'filter': {'range': area(PLAN, PLAN_HEAD - 1, PLAN_END, 0, 10)}}})
-    for name in ACCOUNTS:
-        requests.append({'copyPaste': {'source': area(name, 6, 7, 0, 8), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, 8)}})
+    for name, columns in ((PEOPLE, 10), *((name, 8) for name in ACCOUNTS)):
+        requests.append({'copyPaste': {'source': area(name, 6, 7, 0, columns), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, columns)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
     fixed = {HOME, 'Entries', PLAN, PEOPLE, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
