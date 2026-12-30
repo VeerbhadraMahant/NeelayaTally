@@ -45,6 +45,7 @@ function Sheet(name, rows, cols) {
         clear: () => { each((r, c) => { data[a - 1 + r][b - 1 + c] = ''; }); return range; },
         clearContent: () => range.clear(),
         setNote: note => { notes[`${a},${b}`] = note; return range; },
+        clearNote: () => { delete notes[`${a},${b}`]; return range; },
         getDataValidation: () => rules[`${a},${b}`] ?? null,
         setDataValidation: () => range, clearDataValidations: () => range,
       };
@@ -65,13 +66,15 @@ const info = Sheet('Project Information', 14, 25);
 info.data[7][23] = 'Tab id';
 info.data[2][0] = 'New Client'; // as the master has it, with a capital C
 const sheets = [entries, info, Sheet('Home', 20, 7), Sheet('Client template', 20, 9)];
+let zone = 'UTC';
 const book = {
   getSheetByName: n => sheets.find(s => s.name === n) ?? null,
-  getSpreadsheetTimeZone: () => 'UTC',
+  getSpreadsheetTimeZone: () => zone,
   insertSheet: n => { const s = Sheet(n, 20, 9); sheets.push(s); return s; },
   deleteSheet: s => sheets.splice(sheets.indexOf(s), 1),
 };
-const store = new Map();
+const store = new Map(), shared = new Map(); // one person's notes, and the whole sheet's
+const properties = map => () => ({ getProperty: k => map.get(k) ?? null, setProperty: (k, v) => map.set(k, v), deleteProperty: k => map.delete(k) });
 let stopAt = null, page = '', told = null;
 const google = {
   SpreadsheetApp: {
@@ -79,10 +82,11 @@ const google = {
     flush: () => { if (stopAt === 'flush') { stopAt = null; throw new Error('stopped'); } },
     getUi: () => ({ showModalDialog: () => {}, alert: m => { told = m; } }),
   },
-  PropertiesService: { getUserProperties: () => ({ getProperty: k => store.get(k) ?? null, setProperty: (k, v) => store.set(k, v) }) },
+  PropertiesService: { getUserProperties: properties(store), getDocumentProperties: properties(shared) },
   LockService: { getDocumentLock: () => ({ waitLock: () => {} }) },
   Utilities: {
-    parseDate: s => new Date(s + 'T00:00:00Z'), formatDate: d => d.toISOString().slice(0, 10),
+    parseDate: s => new Date(s + 'T00:00:00Z'),
+    formatDate: (d, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d),
     base64Decode: s => Buffer.from(s, 'base64'), newBlob: bytes => bytes,
   },
   HtmlService: { createHtmlOutput: html => { page = html; const o = { setWidth: () => o, setHeight: () => o }; return o; } },
@@ -223,7 +227,7 @@ assert.equal(site.data[0][10], 'Status');
 assert.deepEqual([next.row, next.left, next.photo, next.problem], [2, 3, 'https://drive.example/a', '']);
 assert.deepEqual(next.form, { id: next.form.id, date: '2026-12-07', way: 'Money out', amount: '500', account: 'Cash', what: '=1+1', client: 'P01 Sample',
   category: 'Plywood', into: '', charged: '', part: '', material: '', payee: '=Ram' });
-assert.match(next.form.id, /^site-2-\d+$/);
+assert.match(next.form.id, /^site-\d+$/);
 let saved = run.saveSitePayment(next);
 assert.deepEqual([saved.saved, saved.done, saved.message], [true, true, 'Saved in Entries row 2.']);
 assert.equal(filled(), 1);
@@ -235,30 +239,84 @@ store.clear();
 saved = run.saveSitePayment(next);
 assert.deepEqual([saved.saved, saved.done, saved.message], [false, true, 'Not saved. This answer was already added, Entries row 2.']);
 assert.equal(filled(), 1);
-run.skipSitePayment(2);
+assert.equal(run.skipSitePayment({ row: 2, id: next.form.id }).message, 'Not skipped. This answer was already added, Entries row 2.');
 assert.equal(site.data[1][10], 'Added, Entries row 2');
 // an unknown client; a link that is not https is not shown
 next = run.nextSitePayment();
 assert.deepEqual([next.row, next.left, next.form.way, next.form.client, next.photo], [3, 2, 'Money in', '', '']);
 assert.match(next.problem, /"Nobody"/);
-// stopped after the write: tried again it is one row, even if the Status never got there
-stopAt = 'flush';
-assert.throws(() => run.saveSitePayment(next), /stopped/);
-site.data[2][10] = '';
-assert.equal(run.saveSitePayment(next).message, 'Saved in Entries row 3.');
-assert.equal(filled(), 2);
-assert.equal(site.data[2][10], 'Added, Entries row 3');
+// a client that was not recognised has to be chosen: the box starts on "Choose", which is not saved
+assert.match(run.saveSitePayment({ row: 3, form: { ...next.form, client: '?' } }).message, /Choose the client/);
+assert.equal(filled(), 1);
+
+// a stopped save where the Entries row landed and Status did not: whoever takes it up, it stays one row
+const added = () => entries.data.filter(r => r[1] === 'Tea').length;
+const stopped = () => {
+  stopAt = 'flush';
+  assert.throws(() => run.saveSitePayment(next), /stopped/);
+  site.data[next.row - 1][10] = '';
+};
+const undo = () => {
+  entries.data.slice(2).forEach(r => r.fill('', 0, 12));
+  site.data[next.row - 1][10] = '';
+};
+const takenUp = (again = next) => {
+  assert.equal(run.saveSitePayment(again).message, 'Saved in Entries row 3.');
+  assert.deepEqual([added(), site.data[again.row - 1][10], shared.size], [1, 'Added, Entries row 3', 0]);
+};
+stopped();
+assert.equal(run.paymentChoices().unfinished, null); // Add payment is not filled with it
+store.clear(); // another person
+takenUp();
+undo();
+stopped();
+run.savePayment(form({ id: 'between' })); // an Add payment in between
+takenUp();
+undo();
+stopped();
+const [ply, tea, sand] = site.data.slice(1, 4);
+site.data.splice(1, 3, sand, ply, tea); // sorted
+assert.equal(run.saveSitePayment(next).message, 'Not saved. The Site tab changed while this box was open.');
+assert.equal(run.skipSitePayment({ row: 3, id: next.form.id }).message, 'Not skipped. The Site tab changed while this box was open.');
+assert.deepEqual(site.data.slice(1, 4).map(r => r[10] ?? ''), ['', 'Added, Entries row 2', '']);
+site.data.splice(1, 3, ply, sand, tea);
+const moved = { row: 4, form: next.form };
+takenUp(moved);
+site.data.splice(1, 3, ply, tea, sand);
 // and changed before trying again: no second row, and the answer is marked
+undo();
+stopped();
+let saved2 = run.saveSitePayment({ row: 3, form: { ...next.form, amount: '701' } });
+assert.deepEqual([saved2.saved, saved2.done, site.data[2][10], added(), shared.size], [false, true, 'Added, Entries row 3', 1, 0]);
+assert.match(saved2.message, /already in Entries row 3/);
+// two answers of the same second are told apart by what they say
+site.data[3][0] = site.data[2][0];
 site.data[2][10] = '';
-saved = run.saveSitePayment({ row: 3, form: { ...next.form, amount: '701' } });
-assert.deepEqual([saved.saved, saved.done, site.data[2][10]], [false, true, 'Added, Entries row 3']);
-assert.equal(filled(), 2);
-// an answer that is not good stays waiting; a row that moved in the Site tab is not written
+const twin = run.nextSitePayment().form.id;
+assert.match(twin, /^site-\d+-\[/);
+site.data[3][0] = new Date('2026-12-07T12:00:00Z');
+site.data[2][10] = 'Added, Entries row 3';
+
+// a site answer is not taken for an Add payment that did not finish, although both say the same
 next = run.nextSitePayment();
+stopAt = 'flush';
+assert.throws(() => run.savePayment({ ...next.form, id: 'own' }), /stopped/);
+assert.equal(run.saveSitePayment(next).message, 'Saved in Entries row 5.');
+undo();
+run.savePayment({ ...next.form, id: 'own' }); // ends the unfinished one
+entries.data.slice(3).forEach(r => r.fill('', 0, 12));
+
+// a row that is used again loses the note of the payment that was there
+entries.notes['4,2'] = 'Bill photo: https://drive.example/old';
+run.savePayment(form({ id: 'fresh' }));
+assert.equal(entries.notes['4,2'], undefined);
+entries.data[3].fill('', 0, 12);
+
+// an answer that is not good stays waiting; a row that holds another answer is not written
 assert.equal(run.saveSitePayment({ row: 4, form: { ...next.form, amount: '' } }).done, undefined);
-assert.equal(run.saveSitePayment({ row: 4, form: { ...next.form, id: 'site-4-1' } }).saved, false);
+assert.equal(run.saveSitePayment({ row: 4, form: { ...next.form, id: 'site-1' } }).saved, false);
 assert.deepEqual([filled(), site.data[3][10]], [2, '']);
-run.skipSitePayment(4);
+assert.equal(run.skipSitePayment({ row: 4, id: next.form.id }).message, 'Skipped.');
 assert.equal(site.data[3][10], 'Skipped');
 assert.equal(run.nextSitePayment(), null);
 
@@ -299,6 +357,17 @@ bank.data.slice(6, 14).forEach(r => r.fill('', 0, 4));
 run.checkBank();
 assert.deepEqual(results(), ['Found: 05-Dec-2026 Ply', '', '', '', '', '', '', '', '']);
 assert.deepEqual(listed(), [[on('05'), 'Advance', '', 150000]]);
+// an evening time stays on its own day, and a lone dash is a blank
+zone = 'Asia/Kolkata';
+const late = new Date('2026-12-05T23:30:00+05:30');
+current.data.splice(6, 14, [late, 'Evening', 70, ''], ...Array.from({ length: 13 }, () => Array(7).fill('')));
+bank.data[5].splice(0, 4, late, 'late', '70', '-');
+bank.data[6].splice(0, 4, '05/12/2026', 'dash', '-', 5);
+run.checkBank();
+assert.deepEqual(results().slice(0, 2), ['Found: 05-Dec-2026 Evening', 'Not in the sheet']);
+bank.data[6].fill('', 0, 4);
+bank.data[5].splice(0, 4, '05/12/2026', 'a', 500, '');
+zone = 'UTC';
 // more rows missing at the bank than the tab has rows for
 current.data.splice(6, 14, ...Array.from({ length: 14 }, () => [on('05'), 'Small', 1, '']));
 run.checkBank();

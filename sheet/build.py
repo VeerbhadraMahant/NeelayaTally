@@ -954,7 +954,7 @@ def help_tab(ws):
     ws.append(['Payments from site'])
     for line in ['Payments made on site can be typed on a phone, in a Google Form. They count only after someone at a computer adds them.',
                  'Press Add site payments. It shows the first answer not yet added, filled in as in Add payment. Correct it and press Save, or press Skip.',
-                 'The Site tab keeps every answer and says in Status what became of it. To be asked again about one, clear its Status.',
+                 'The Site tab keeps every answer and says in Status what became of it. To be asked again about one, clear its Status. If it was added, delete its row in Entries first, or it counts twice.',
                  'A photo of the bill opens from the box, and its link stays as a note on the description in Entries.',
                  'To make the form, once: open this sheet on a computer and choose Tools, then Create a new form. Rename the new tab of answers to Site.',
                  'Questions, with exactly these words: Date (a date); Money out or in (choices Money out and Money in); Amount; Account (choices Current, Savings, Cash); Description; Client; Category; Paid to.',

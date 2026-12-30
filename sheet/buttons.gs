@@ -186,13 +186,18 @@ const SITE_HTML = PAYMENT_HTML.replace('>Save</button>', '>Save</button> <button
 
 const SITE_JS = `
 let row;
+const UNPICKED = '?'; // not a client, so Save is refused until one or None is picked
 const broken = message => say('Something went wrong: ' + message + ' Close this box and open it again.');
 function next(told, ok) { // told: what became of the last one
   lock(true);
   call('nextSitePayment', null, answer => {
+    const unpicked = $('client').querySelector('[value="?"]');
+    if (unpicked) unpicked.remove();
     $('form').reset(); $('photo').hidden = true; $('left').textContent = '';
     if (!answer) { outOnly(); say((told ? told + ' ' : '') + 'No answer is left to add.', true); return; }
-    row = answer.row; id = answer.form.id; fill(answer.form); outOnly();
+    row = answer.row; id = answer.form.id; fill(answer.form);
+    if (answer.problem) { $('client').add(new Option('Choose', UNPICKED), 0); $('client').value = UNPICKED; }
+    outOnly();
     $('left').textContent = answer.left + ' left';
     if (answer.photo) { $('photo').href = answer.photo; $('photo').hidden = false; }
     lock(false);
@@ -211,7 +216,7 @@ $('form').onsubmit = event => {
 $('skip').onclick = () => {
   if (busy) return;
   lock(true); say('Skipping...', true);
-  call('skipSitePayment', row, () => next('Skipped.', true), broken);
+  call('skipSitePayment', { row: row, id: id }, answer => next(answer.message, answer.ok), broken);
 };
 call('paymentChoices', null, data => { lists(data); next('', true); }, broken);
 `;
@@ -296,7 +301,7 @@ function savePayment(form) {
 
 /**
  * Writes the form into the next free row of Entries; the caller holds the lock. saved: the row is there, ok: and its Check is
- * in order. also(row) writes what goes with that row, in the same flush.
+ * in order. also(row), for a site answer, writes what goes with that row, in the same flush.
  */
 function writePayment(form, also) {
   const book = SpreadsheetApp.getActive(), entries = book.getSheetByName(ENTRIES), zone = book.getSpreadsheetTimeZone();
@@ -321,29 +326,34 @@ function writePayment(form, also) {
   const row = [date, word(form.what), client, word(form.category), out ? '' : sum, out ? sum : '', account, into, charged, part, material, word(form.payee)];
 
   const used = entries.getRange(1, 1, entries.getMaxRows(), row.length).getValues();
-  const props = PropertiesService.getUserProperties();
-  const last = JSON.parse(props.getProperty('payment') || 'null');
+  // the note of the save under way. Add payment: one per person. A site answer: one the whole sheet sees, under the answer's
+  // id until its Status is set, so that whoever takes it up again does not write it twice
+  const props = also ? PropertiesService.getDocumentProperties() : PropertiesService.getUserProperties();
+  const slot = also ? form.id : 'payment';
+  const last = JSON.parse(props.getProperty(slot) || 'null');
+  const done = note => (also ? props.deleteProperty(slot) : props.setProperty(slot, JSON.stringify({ ...note, done: true })));
   const key = r => JSON.stringify(r.map(String));
   const held = last && used[last.row - 1] ? key(used[last.row - 1]) : '';
-  // the same press again, or a run that was stopped: if its row holds this form, it is saved already. A site answer is only
-  // ever the same by its id: the next one may hold the very same payment
-  let n = last && (last.id === form.id || (!last.done && !String(last.id).startsWith('site-'))) && held === key(row) ? last.row : 0;
+  // the same press again, or a run that was stopped: if its row holds this form, it is saved already
+  let n = last && (last.id === form.id || !last.done) && held === key(row) ? last.row : 0;
   // the same box, changed after a save whose answer never arrived: a second row would pay it twice
   if (!n && last && last.id === form.id && held === last.key) {
     if (also) { also(last.row); SpreadsheetApp.flush(); }
-    props.setProperty('payment', JSON.stringify({ ...last, done: true }));
-    return no('This box already saved Entries row ' + last.row + ', before you changed it. Correct that row in Entries, or close this box and open it again for another payment.');
+    done(last);
+    return no(also ? 'This answer is already in Entries row ' + last.row + '. Correct it there if it needs it.'
+      : 'This box already saved Entries row ' + last.row + ', before you changed it. Correct that row in Entries, or close this box and open it again for another payment.');
   }
   if (!n) {
     n = used.reduce((end, r, i) => (r.some(v => v !== '') ? i + 1 : end), 1) + 1;
     if (n > used.length) return no('Entries is full. Add rows at the bottom of it first.');
-    props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: false, form: form, key: key(row) })); // before the write
+    props.setProperty(slot, JSON.stringify({ id: form.id, row: n, done: false, form: also ? undefined : form, key: key(row) })); // before the write
     // the apostrophe keeps text as text: never a formula, a date or a number
     entries.getRange(n, 1, 1, row.length).setValues([row.map(v => (typeof v === 'string' && v !== '' ? "'" + v : v))]);
+    entries.getRange(n, 2).clearNote(); // the row may have been cleared and used again: not the old payment's photo
   }
   if (also) also(n);
   SpreadsheetApp.flush();
-  props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: true, key: key(row) }));
+  done({ id: form.id, row: n, key: key(row) });
 
   let check = 'OK';
   try {
@@ -373,20 +383,27 @@ function siteTab() {
     site.getRange(1, status + 1).setValue('Status');
   }
   const cell = (row, name) => { const v = rows[row - 1][at(name)]; return v === undefined ? '' : v; };
-  // the time of the answer goes into its id, so that a row that moved is not taken for another answer
+  const stamps = rows.map(r => { const v = r[Math.max(at('Timestamp'), 0)]; return v instanceof Date ? String(v.getTime()) : word(v); });
+  // the time of the answer, so that it stays itself when the tab is sorted; two of one time are told apart by what they say
   const id = row => {
-    const stamp = rows[row - 1][Math.max(at('Timestamp'), 0)];
-    return 'site-' + row + '-' + (stamp instanceof Date ? stamp.getTime() : stamp);
+    const stamp = stamps[row - 1], alone = stamp !== '' && stamps.indexOf(stamp) === stamps.lastIndexOf(stamp);
+    return 'site-' + stamp + (alone ? '' : '-' + JSON.stringify(rows[row - 1].filter((v, i) => i !== status)));
   };
-  const waiting = row => row > 1 && row <= rows.length && !word(rows[row - 1][status]) && rows[row - 1].some(v => v !== '');
-  return { site: site, rows: rows, status: status, cell: cell, id: id, waiting: waiting };
+  const waiting = row => !word(rows[row - 1][status]) && rows[row - 1].some(v => v !== '');
+  // why the answer the box shows in that row can no longer be taken, or ''
+  const gone = (row, answer) => {
+    if (!(row > 1 && row <= rows.length) || answer !== id(row)) return 'The Site tab changed while this box was open.';
+    const s = word(rows[row - 1][status]);
+    return s && 'This answer was already ' + s[0].toLowerCase() + s.slice(1) + '.';
+  };
+  return { site: site, rows: rows, status: status, cell: cell, id: id, waiting: waiting, gone: gone };
 }
 
 const photoLink = v => word(v).split(/[\s,]+/).find(s => s.startsWith('https://')) || '';
 
 /** The first answer not yet added, as the fields of the payment form. null: none is left. */
 function nextSitePayment() {
-  const tab = siteTab(), left = tab.rows.map((r, i) => i + 1).filter(tab.waiting);
+  const tab = siteTab(), left = tab.rows.map((r, i) => i + 1).slice(1).filter(tab.waiting);
   if (!left.length) return null;
   const book = SpreadsheetApp.getActive(), row = left[0], get = name => tab.cell(row, name);
   // on site they type the number or the name, not both
@@ -412,11 +429,8 @@ function nextSitePayment() {
 /** savePayment's answer, and done: the box goes to the next answer. */
 function saveSitePayment({ row, form }) {
   LockService.getDocumentLock().waitLock(15000); // the check and the write under one lock: two people cannot add one answer
-  const tab = siteTab();
-  const gone = why => ({ saved: false, ok: false, done: true, message: 'Not saved. ' + why });
-  if (!tab.rows[row - 1] || form.id !== tab.id(row)) return gone('The Site tab changed while this box was open.');
-  const status = word(tab.rows[row - 1][tab.status]);
-  if (status) return gone('This answer was already ' + status[0].toLowerCase() + status.slice(1) + '.');
+  const tab = siteTab(), why = tab.gone(row, form.id);
+  if (why) return { saved: false, ok: false, done: true, message: 'Not saved. ' + why };
   const photo = photoLink(tab.cell(row, 'Photo of the bill'));
   let marked = false;
   const answer = writePayment(form, n => {
@@ -427,26 +441,34 @@ function saveSitePayment({ row, form }) {
   return marked ? { ...answer, done: true } : answer;
 }
 
-function skipSitePayment(row) {
+function skipSitePayment({ row, id }) {
   LockService.getDocumentLock().waitLock(15000);
-  const tab = siteTab();
-  if (!tab.waiting(row)) return;
+  const tab = siteTab(), why = tab.gone(row, id);
+  if (why) return { ok: false, message: 'Not skipped. ' + why };
   tab.site.getRange(row, tab.status + 1).setValue('Skipped');
   SpreadsheetApp.flush();
+  return { ok: true, message: 'Skipped.' };
 }
 
 // ---- the bank check: the pasted statement against the account's own tab
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// a date cell is midnight in the sheet's time zone; rounding gives its day without asking Google for every row
-const dayOf = date => Math.round(date.getTime() / 864e5);
+// the whole day a date cell is on in the sheet's time zone, whatever its hour. Each date is asked for once
+function daysIn(zone) {
+  const seen = new Map();
+  return date => {
+    const time = date.getTime();
+    if (!seen.has(time)) seen.set(time, Date.parse(Utilities.formatDate(date, zone, 'yyyy-MM-dd')) / 864e5);
+    return seen.get(time);
+  };
+}
 const dayText = day => {
   const d = new Date(day * 864e5);
   return String(d.getUTCDate()).padStart(2, '0') + '-' + MONTHS[d.getUTCMonth()] + '-' + d.getUTCFullYear();
 };
 
 /** A pasted date, as a whole day: a real date, or dd/mm/yyyy, dd-mm-yyyy, dd/mm/yy, dd-mmm-yyyy. null if it is none. */
-function pastedDay(v) {
+function pastedDay(v, dayOf) {
   if (v instanceof Date) return dayOf(v);
   const m = /^(\d{1,2})([\/-])(\d{1,2}|[A-Za-z]{3})\2(\d\d|\d{4})$/.exec(word(v));
   if (!m) return null;
@@ -491,14 +513,15 @@ function checkBank() {
   const pasted = tab.getRange(6, 1, height, 4).getValues();
   const shown = sheet.getRange(6, 1, sheet.getMaxRows() - 5, 4).getValues(); // Date, Description, Debit, Credit
   if (shown[0][1] !== 'Brought Forward') return ui.alert('The tab ' + account + ' is not showing its rows. Look at it, then press again.');
-  const paise = v => Math.round(Number(amount(v)) * 100); // blank is 0, and NaN if it is not an amount
+  const paise = v => (word(v) === '-' ? 0 : Math.round(Number(amount(v)) * 100)); // blank is 0, and NaN if it is not an amount
+  const dayOf = daysIn(book.getSpreadsheetTimeZone());
   const rows = shown.slice(1).filter(r => r[0] instanceof Date) // not the opening line
     .map(r => ({ day: dayOf(r[0]), out: paise(r[2]), in: paise(r[3]), date: r[0], what: r[1], debit: r[2], credit: r[3] }));
 
   const results = Array.from({ length: height }, () => ['']), lines = [];
   pasted.forEach((r, at) => {
     if (r.every(v => word(v) === '')) return;
-    const day = pastedDay(r[0]), out = paise(r[2]), into = paise(r[3]);
+    const day = pastedDay(r[0], dayOf), out = paise(r[2]), into = paise(r[3]);
     if (day !== null && out >= 0 && into >= 0 && (out > 0) !== (into > 0)) lines.push({ at: at, day: day, out: out, in: into });
     else results[at] = ['Cannot read this line.'];
   });

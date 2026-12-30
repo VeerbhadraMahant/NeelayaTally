@@ -199,9 +199,9 @@ Start: a fresh copy with Home and the script, a client with a tab, and the form 
 | L2.2 | On a phone, answer three times: Money out 500 Cash with the client's number and a photo; Money out 700 for a client that does not exist; Money in 900 | Three rows in Site. No balance changes |
 | L2.3 | Press Add site payments | "3 left", the first answer filled in, the client chosen, and a link that opens the photo |
 | L2.4 | Press Save | "Saved in Entries row ...", the second answer appears. Site says `Added, Entries row ...`, and the description in Entries has a note with the link |
-| L2.5 | Look at the second | Client is empty and the message names what was typed. Choose the client, Save |
+| L2.5 | Look at the second, press Save at once | Client says Choose, the message names what was typed, and it is not saved. Choose the client or None, Save |
 | L2.6 | Press Skip | "Skipped. No answer is left to add." Site says `Skipped`, and Cash has not changed for it |
-| L2.7 | Clear the Status of the first answer, open the box in two browsers, press Save in one, then in the other | One new row. The second says it was already added |
+| L2.7 | Delete the first answer's row in Entries, clear its Status, open the box in two browsers, press Save in one, then in the other | One new row. The second says it was already added |
 
 ## M2. Bank check
 

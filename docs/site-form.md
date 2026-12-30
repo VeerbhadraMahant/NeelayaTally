@@ -6,6 +6,9 @@ service cannot add a photo question. It is free.
 
 ## Make it
 
+The sheet's script must be in place first ([sheet.md](sheet.md), "Make a new master", step 4): without it there is no
+Add site payments.
+
 1. Open the sheet on a computer and choose Tools > Create a new form. A form opens, and the sheet gets a new tab for its answers.
 2. Rename that tab to `Site`.
 3. Name the form, then add these questions. The words must be exactly these, because the script finds the columns by them.
