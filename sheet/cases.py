@@ -170,7 +170,7 @@ def indian(p):
 
 
 def dialled(phone):
-    s = re.sub('[ -]', '', str(phone or '')).removeprefix('+')
+    s = re.sub('^([+]|0)', '', re.sub('[ -]', '', str(phone or '')))
     return '91' + s if re.fullmatch('[0-9]{10}', s) else s if re.fullmatch('[1-9][0-9]{10,14}', s) else ''
 
 
@@ -202,9 +202,10 @@ def due_lines(due, info, ledger):
         lines[at].update(received=rupees(got), left=rupees(left), status=status)
         if left:
             date = None if day is None else (datetime.date(1899, 12, 30) + datetime.timedelta(days=day)).strftime('%d-%b-%Y')
+            name = name_of(info[who].get('Client Name'))
             when = 'is due' if day is None else f"{'was' if day < TODAY else 'is'} due on {date}"
             lines[at]['message'] = [f"https://wa.me/{dialled(info[who].get('Phone'))}?text=",
-                                    f"Hello {name_of(info[who].get('Client Name'))}, a gentle reminder: {what} of Rs {indian(left)} for your project {when}. Thank you."]
+                                    f"Hello{(' ' + name).rstrip()}, a gentle reminder: {what} of Rs {indian(left)} for your project {when}. Thank you."]
     # nothing is lost or made up: a purpose's lines hold what was received for it, up to what they ask
     for key, total in received.items():
         mine = [(at, amount) for _, at, who, what, amount, _ in good if (who, what) == key]
@@ -527,7 +528,8 @@ def expected_on(client, what, amount=None, days=None):
 def due_money():
     """Payments due: instalments filled by date, a refund, every status and red lines. The answers below are worked out by hand."""
     real = {a: {'Opening balance': 0, 'Opening date': serial('2026-12-01')} for a in ACCOUNTS}
-    projects = [{'Project No': 'D1', 'Client Name': 'Asha & Sons', 'Phone': '98765 43210'}, {'Project No': 'D2', 'Client Name': 'सुनीता #2'}]
+    projects = [{'Project No': 'D1', 'Client Name': 'Asha & Sons', 'Phone': '+91 98765 43210'}, {'Project No': 'D2', 'Client Name': 'सुनीता #2'},
+                {'Project No': 'D3', 'Phone': '098765 43210'}]  # no name, and a leading 0
     one, two = 'D1 Asha & Sons', 'D2 सुनीता #2'
     entries = [in_entries('2026-12-02', 'Advance', one, 'Project payment', 45000, None, 'Current'),
                in_entries('2026-12-03', 'Design', one, 'Design fee', 20000, None, 'Current'),
@@ -535,19 +537,20 @@ def due_money():
     due = [expected_on(one, 'Project payment', 30000, -10), expected_on(one, 'Project payment', 30000, 3),
            expected_on(one, 'Project payment', 40000, -2), expected_on(one, 'Design fee', 20000), expected_on(one, 'Execution fee', 10000),
            expected_on(two, 'Project payment', 5000, 30), expected_on(two, 'Carpenter', 100), expected_on(two, 'Project payment'),
-           expected_on(two, 'Design fee', 150000.5, 30)]
+           expected_on(two, 'Design fee', 150000.5, 30), expected_on('D3', 'Project payment', 1000, 1)]
     case = solve('Payments due', entries, {}, projects, real, '2026-12', due=due)
     at = case['expected']
-    assert [l['state'] for l in at['due']] == [1, 1, 1, 1, 1, 1, 0, 0, 1]
-    assert [l['received'] for l in at['due']] == [30000, 0, 10000, 20000, 0, 0, None, None, 0]
-    assert [l['left'] for l in at['due']] == [0, 30000, 30000, 0, 10000, 5000, None, None, 150000.5]
-    assert [l['status'] for l in at['due']] == ['Paid', 'Due this week', 'Overdue', 'Paid', 'No date', 'Later', None, None, 'Later']
-    assert at['dueTotals'] == dict(overdue=30000, week=30000)
+    assert [l['state'] for l in at['due']] == [1, 1, 1, 1, 1, 1, 0, 0, 1, 1]
+    assert [l['received'] for l in at['due']] == [30000, 0, 10000, 20000, 0, 0, None, None, 0, 0]
+    assert [l['left'] for l in at['due']] == [0, 30000, 30000, 0, 10000, 5000, None, None, 150000.5, 1000]
+    assert [l['status'] for l in at['due']] == ['Paid', 'Due this week', 'Overdue', 'Paid', 'No date', 'Later', None, None, 'Later', 'Due this week']
+    assert at['dueTotals'] == dict(overdue=30000, week=31000)
     sent = [l['message'] for l in at['due']]
-    assert [m is None for m in sent] == [True, False, False, True, False, False, True, True, False]
+    assert [m is None for m in sent] == [True, False, False, True, False, False, True, True, False, False]
     assert sent[2][0] == 'https://wa.me/919876543210?text=' and sent[5][0] == 'https://wa.me/?text='
     assert sent[2][1].startswith('Hello Asha & Sons, a gentle reminder: Project payment of Rs 30,000 for your project was due on ')
     assert 'Rs 1,50,000.50 for' in sent[8][1]
+    assert sent[9][0] == 'https://wa.me/919876543210?text=' and sent[9][1].startswith('Hello, a gentle reminder: Project payment of Rs 1,000 ')
     without = solve('Payments due', entries, {}, projects, real, '2026-12')['expected']
     assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a line that is due changes no money
     return case

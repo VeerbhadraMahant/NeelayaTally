@@ -239,7 +239,8 @@ def build(case=None):
     quotes = ['Design quote', 'Execution quote', 'Project quote']
     cols = ['Project list', 'Party', 'Party name', 'Party tab', *quotes, 'Party phone']
     # as wa.me wants it: digits with the country's 91. Anything else is blank, and the person then chooses the contact
-    dialled = f'REGEXREPLACE(REGEXREPLACE({p("Y")}&"","[ -]",""),"^[+]","")'
+    # IFERROR, inside ARRAYFORMULA cell by cell: a phone that is an error must not reach every message
+    dialled = f'IFERROR(REGEXREPLACE(REGEXREPLACE({p("Y")}&"","[ -]",""),"^([+]|0)",""),"")'
     phone = f'IF(REGEXMATCH({dialled},"^[0-9]{{10}}$"),"91"&{dialled},IF(REGEXMATCH({dialled},"^[1-9][0-9]{{10,14}}$"),{dialled},""))'
     block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{TRIM({no}&" "&{p("B")}),"#"&UPPER({no}),{text(p("B"))},'
           f'IF({side("Tab problem")}="",{tab},""),{",".join(number(p(c)) for c in "EHK")},{phone}}},{good})', len(cols)) + '))')
@@ -433,7 +434,8 @@ def build(case=None):
                              (f'{day}<=TODAY()+6', '"Due this week"'), last='"Later"'))
     rs = f'TEXT({owed},IF({owed}=ROUND({owed},0),"{WHOLE}","{MONEY}"))'
     when = f'IF({day}="","is due",IF({day}<TODAY(),"was","is")&" due on "&TEXT({day},"dd-mmm-yyyy"))'
-    words = (f'"Hello "&{about(mine("Due who"), "Party name")}&", a gentle reminder: "&{mine("Due for")}&" of Rs "&{rs}'
+    name = about(mine("Due who"), "Party name")
+    words = (f'"Hello"&IF({name}="",""," "&{name})&", a gentle reminder: "&{mine("Due for")}&" of Rs "&{rs}'
              f'&" for your project "&{when}&". Thank you."')
     due('Due link', f'IF({owed}=0,"","https://wa.me/"&{about(mine("Due who"), "Party phone")}&"?text="&ENCODEURL({words}))')
 
@@ -1035,6 +1037,8 @@ def style(tabs, W, clients):
         first = f'{c}{INFO_HEAD + 1}'
         ws.conditional_formatting.add(f'{first}:{c}300', FormulaRule(formula=[f'AND(ISNUMBER(${first}),${first}<0)'], fill=paint('EA9999')))
     mark(ws, 'A', 'W', (INFO_HEAD + 1, 300), 'W')
+    for r in range(INFO_HEAD + 1, END + 1):
+        ws.cell(r, 25).number_format = '@'  # plain text: Sheets reads a typed +91 as a formula
     header(ws, INFO_HEAD - 1, 5, 21), header(ws, INFO_HEAD, last=23), header(ws, INFO_HEAD, 25, 25)
     for c, colour in ((5, 'CFE2F3'), (6, 'B6D7A8'), (7, 'EA9999')):
         for i in (0, 3, 6):
