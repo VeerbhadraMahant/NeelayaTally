@@ -56,6 +56,7 @@ HOME_CLIENTS = 100  # projects listed on Home
 HOME_HEAD = 17  # the heading row of that list
 PLAN = 'Job plan'
 PLAN_HEAD, PLAN_END = 5, 1005  # its heading row and last row: 1,000 lines
+PLAN_ROOM = 2001  # rows of Workings read for the plan, so that 1,000 lines can be inserted in it
 PLANNED = ['Client', 'Trade', 'Paid to', 'Plan', 'Done', 'Notes']  # the typed columns, A to F
 # the buttons on Home: the function in buttons.gs, its words, column and row on Home, width, height, look
 BUTTONS = [
@@ -333,8 +334,9 @@ def build(case=None):
 
     # beside each line of the Job plan, as the projects are beside Project Information. XMATCH ignores capitals and reads no patterns
     pl = lambda c: f"'{PLAN}'!${c}${PLAN_HEAD}:${c}${PLAN_END}"
-    aligned = lambda name: f'Workings!${W[name]}$1:${W[name]}${PLAN_END - PLAN_HEAD + 1}'
-    lines = lambda name: f'Workings!${W[name]}$2:${W[name]}${PLAN_END - PLAN_HEAD + 1}'  # without the heading: a match is the line number
+    # cut to the plan's own length: deleting or inserting a row there changes it, and arrays of two lengths leave #N/A
+    aligned = lambda name: f'ARRAY_CONSTRAIN(Workings!${W[name]}$1:${W[name]}${PLAN_ROOM},ROWS({pl("A")}),1)'
+    lines = lambda name: f'Workings!${W[name]}$2:${W[name]}${PLAN_ROOM}'  # without the heading: a match is the line number
     line = lambda name, value: block([name], column(name, f'IF(LEFT({pl("J")},2)="OK",{value},"")', pl('A')))
     who, amount, done = key(pl('A')), pl('D'), f'({pl("E")}=TRUE)'
     line('Line who', who)
@@ -427,7 +429,7 @@ def build(case=None):
     # an upload drops blank rows past 1,000, and then inserts rows inside every range that reaches past them. A value keeps
     # both tabs long enough: an unticked Done box leaves its line empty
     tabs[PLAN][f'E{PLAN_END}'] = False
-    tabs['Workings'].cell(PLAN_END, len(W) + 1, 0)
+    tabs['Workings'].cell(PLAN_ROOM, len(W) + 1, 0)
     if case:
         fill(tabs, case, clients)
         test_tab(wb.create_sheet('Test', 0), case, W)

@@ -410,14 +410,16 @@ def job_plan():
         in_entries('2026-12-06', 'Plywood, marked up', two, 'Plywood', None, 9000, 'Current', charged=10000),
         in_entries('2026-12-07', 'Plywood back', two, 'Plywood', 1500, None, 'Current', payee='Shop One'),
         in_entries('2026-12-08', 'Carpenter', three, 'Carpenter', None, 500, 'Current', payee='Ram'),
+        # neither 'Shop *' nor 'Shop Two': a name with a star stands only for itself
+        in_entries('2026-12-10', 'Hardware', two, 'Hardware', None, 300, 'Current', payee='Shop Three'),
     ]
     case = solve('Job plan', entries, tabs, projects, real, '2026-12', plan)
     at = case['expected']
     assert [l['state'] for l in at['plan']] == [1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 1, 1, None]
     assert [l['paid'] for l in at['plan']] == [60000, 95000, 20000, 12000, 1000, 7500, 7000, 2500, None, None, 0, 0, None]
     assert [l['left'] for l in at['plan']] == [40000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None]
-    assert at['outside'] == dict(count=2, amount=1600)  # 700 Hardware could be either line; 900 salary. J3 has no plan
-    assert [at['projects'][j]['left'] for j in ('J1', 'J2', 'J3')] == [25000, 23400, -500]
+    assert at['outside'] == dict(count=3, amount=1900)  # 700 Hardware could be either line; 900 salary; Shop Three. J3 has no plan
+    assert [at['projects'][j]['left'] for j in ('J1', 'J2', 'J3')] == [25000, 23100, -500]
     without = solve('Job plan', entries, tabs, projects, real, '2026-12')['expected']
     assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a plan changes no money
     return case
