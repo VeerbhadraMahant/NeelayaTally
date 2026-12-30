@@ -66,7 +66,8 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
 - The Due tab has one line per expected client payment. What the client has paid for a purpose, less refunds, fills that
   purpose's lines by due date and then line order; a line with no date comes last. Money beyond all lines is not shown there.
   The WhatsApp link only opens with the words filled in; the sheet sends nothing. A line in Due changes no balance.
-- A Monthly limit in Categories counts all spending of that category in a month. It only warns: on Monthly, and on Home for
+- A Monthly limit in Categories counts all spending of that category in a month. A bad limit, or one on a payment or fee category, is ignored and never turns
+  the row red. It only warns: on Monthly, and on Home for
   the current month (that line is kept in `Lists`, cell H2).
 - The Statement tab is what a client may see: quotes, their payments and what is still due. It reads no cost, charge, margin,
   payee, account, note or description; keep it that way. The PDF is made by hand, from columns A to D.

@@ -198,4 +198,4 @@ Start: a fresh copy with Home, and a client. "This month" is the month of the te
 | N1 | Categories: Monthly limit 1000 beside Fuel and 500 beside Site food | Both Check OK |
 | N2 | Entries, dated today, from Current: Fuel 1300, Site food 1700 | Monthly: Over by 300.00 and 1,200.00, red. Home: "Over this month's limit: Site food by 1,200.00, Fuel by 300.00" |
 | N3 | Choose last month on Monthly | Home still says the same |
-| N4 | Type `ten` as the limit of Fuel | Its Check turns red with "Type the monthly limit as a plain number, not below zero." The category counts as any red category does |
+| N4 | Type `ten` as the limit of Fuel | Its Check turns orange and says there is no limit until it is a plain number. Fuel is no longer over, and every other figure stays |

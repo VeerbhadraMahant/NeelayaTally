@@ -207,10 +207,10 @@ def build(case=None):
 
     heads = lambda names: '{' + ','.join(f'"{n}"' for n in names) + '}'
 
-    pick = lambda heading, value: f'={{"{heading}";IFERROR(FILTER({value},Categories!$D:$D="OK"),"")}}'
+    pick = lambda heading, value: f'={{"{heading}";IFERROR(FILTER({value},LEFT(Categories!$D:$D,2)="OK"),"")}}'
     block(['Category list'], pick('Category list', 'TRIM(Categories!$A:$A)'))
     block(['Category group'], pick('Category group', 'TRIM(Categories!$B:$B)'))
-    block(['Category limit'], pick('Category limit', 'Categories!$C:$C'))  # not as text: blank is no limit, 0 is one
+    block(['Category limit'], pick('Category limit', 'IF(Categories!$D:$D="OK",Categories!$C:$C,"")'))  # not as text: blank is no limit, 0 is one
     group = lambda c: f'IF({c}="","",XLOOKUP({c},{w("Category list")},{w("Category group")},""))'
 
     # projects, each beside its row in Project Information
@@ -409,8 +409,12 @@ def build(case=None):
     # in Lists, because home() cannot know the columns of Workings
     name, now = (f'Workings!${W[n]}$2:${W[n]}${END}' for n in ('Category list', 'Category now'))
     tabs['Lists']['H1'] = 'Over this month'
-    tabs['Lists']['H2'] = (f'=IFERROR("Over this month\'s limit: "&TEXTJOIN(", ",TRUE,ARRAYFORMULA(LET(over,SORT(FILTER({{{name},{now}}},ISNUMBER({now})),2,FALSE),'
-                           f'INDEX(over,,1)&" by "&TEXT(INDEX(over,,2),"{MONEY}")))),"")')
+    # row 1 too: a column formula that fails shows its error there and leaves the rest blank
+    every = f'Workings!${W["Category now"]}$1:${W["Category now"]}${END}'
+    fault = '"The limits line could not be worked out. Check the Categories and Monthly tabs."'
+    tabs['Lists']['H2'] = (f'=IF(ISERROR(Workings!{W["Category list"]}1)+ISERROR(SUM({every})),{fault},IF(SUM({every})=0,"",'
+                           f'IFERROR("Over this month\'s limit: "&TEXTJOIN(", ",TRUE,ARRAYFORMULA(LET(over,SORT(FILTER({{{name},{now}}},ISNUMBER({now})),2,FALSE),'
+                           f'INDEX(over,,1)&" by "&TEXT(INDEX(over,,2),"{MONEY}")))),{fault})))')
 
     # names to suggest under Paid to. XMATCH ignores capitals, so a name keeps the way it was first typed
     payee = w('Payee')
@@ -468,14 +472,17 @@ def build(case=None):
         for name in items:
             ws.append([name, g])
     fixed = lambda items: '0+' + '+'.join(f'({text("A:A")}="{x}")' for x in items)
-    ws['D1'] = column('Check', 'IF(LEN(TRIM(A:A&B:B&C:C))=0,,' + choose(
+    # IFERROR, cell by cell: a limit typed as a broken formula must not take the category with it
+    ws['D1'] = column('Check', 'IF(LEN(TRIM(A:A&B:B&IFERROR(C:C&"","?")))=0,,' + choose(
         (f'{text("A:A")}=""', '"Enter a name."'),
         ('REGEXMATCH(A:A&"","[*?~|]")', '"Use only letters, digits and spaces in the name."'),
         (f'XMATCH({text("A:A")},{text("A:A")})<>ROW(A:A)', '"This name is already used above."'),
         (f'ISNA(XMATCH({text("B:B")},Lists!$F$2:$F${len(GROUPS) + 1}))', '"Choose a group from the list."'),
         (f'({text("B:B")}="Client receipt")<>(({fixed(RECEIPTS)})>0)', f'"Client receipts are {", ".join(RECEIPTS)} and no others."'),
         (f'({text("B:B")}="Fee")<>(({fixed([FEE])})>0)', f'"{FEE} is the only category in the group Fee."'),
-        (bad_amount('C:C'), '"Type the monthly limit as a plain number, not below zero."'),
+        # remarks, never red: a mistake in a limit must not change what any row counts as
+        (f'IF(ISERROR(C:C),TRUE,{bad_amount("C:C")})', '"OK. Type the monthly limit as a plain number, not below zero. Until then there is no limit."'),
+        (f'IF(C:C="",FALSE,(({text("B:B")}="Client receipt")+({text("B:B")}="Fee")+({text("B:B")}="Firm income"))>0)', '"OK. A limit works only for spending."'),
         last='"OK"') + ')', 'A:A')
     balance = lambda acc: f'SUMIF({w("To")},{acc},{w("Moved")})-SUMIF({w("From")},{acc},{w("Moved")})'
     ws = tabs['Real balance']
@@ -661,8 +668,8 @@ def statement_tab(ws, w, about, lines):
     ws['A5'] = (f'=ARRAYFORMULA(IF({known},LET(quoted,{{{quotes}}},got,{{{received}}},'
                 f'fees,{{{";".join(chr(34) + r + chr(34) for r in RECEIPTS)}}},'
                 f'IFNA(VSTACK({row("Fees", "Quoted", "Received", "Balance to come")},'
-                'HSTACK(fees,TRANSPOSE(quoted),TRANSPOSE(ROUND(got,2)),TRANSPOSE(ROUND(quoted-got,2))),'
-                'HSTACK("Total",ROUND(SUM(quoted),2),ROUND(SUM(got),2),ROUND(SUM(quoted)-SUM(got),2)),'
+                'HSTACK(fees,TRANSPOSE(quoted),TRANSPOSE(ROUND(got,2)),TRANSPOSE(IF(quoted=0,"",ROUND(quoted-got,2)))),'
+                'HSTACK("Total",ROUND(SUM(quoted),2),ROUND(SUM(got),2),ROUND(SUM(IF(quoted=0,0,quoted-got)),2)),'
                 f'"",{row("Payments received")},{row("Date", "For", "Amount")},{or_blank(paid, 3, "None yet.")},'
                 f'"",{row("Still to pay")},{row("Due date", "For", "Amount")},{or_blank(owed, 3, "No instalment is listed as due.")}),"")),""))')
     ws['F1'] = ('To send this as a PDF: select columns A to D, then File > Download > PDF. '
@@ -914,7 +921,7 @@ def help_tab(ws):
                  'Received fills itself in from what the client has paid for that purpose. It fills the line due first, then the next. Lines with no date come last.',
                  'Status says Paid, Overdue, Due this week (today and the next six days), Later or No date. The totals are at the top, and Home shows what is overdue.',
                  'WhatsApp under Message opens a reminder with the words filled in. Nothing is sent until you press Send there.',
-                 f"Type the client's number under Phone, far to the right in {INFO}. A ten-digit number gets 91 in front. Without one, you choose the contact."]:
+                 f"Type the client's number under Phone, far to the right in {INFO}, as ten digits, without +91. Without one, you choose the contact."]:
         ws.append([line])
     ws.append([])
     ws.append(['Client statement'])
@@ -927,7 +934,8 @@ def help_tab(ws):
     ws.append(['Monthly limits'])
     for line in ['In the Categories tab, type a Monthly limit beside a category, such as Fuel. Blank means no limit.',
                  "It counts everything spent in that category in a month, for clients and for the firm. It never stops a payment.",
-                 'Monthly shows the limit and how much it is over by. Home names what is over in this month.']:
+                 'Monthly shows the limit and how much it is over by. Home names what is over in this month.',
+                 'A limit that is not a plain number, or one on a payment or fee category, is ignored. Check says so in orange.']:
         ws.append([line])
     ws.append([])
     ws.append(['Paid from', 'Use it when', 'Made-up example'])
@@ -1310,7 +1318,7 @@ def test_tab(ws, case, W):
     if s:
         for r, fee in enumerate([*RECEIPTS, 'Total'], 6):
             for c, key_ in zip('BCD', ('quoted', 'received', 'balance')):
-                check(f'{STATEMENT} {fee} {key_}', s[key_][r - 6], f'{t}{c}{r}')
+                shows(f'{STATEMENT} {fee} {key_}', s[key_][r - 6], f'{t}{c}{r}')
         due_at = f'XMATCH("Still to pay",{STATEMENT}!A:A)'
         paid, dues = f'INDIRECT("{STATEMENT}!C13:C"&({due_at}-1))', f'INDIRECT("{STATEMENT}!C"&({due_at}+2)&":C1000")'
         for what, cells, (count, total) in (('payments', paid, s['payments']), ('dues', dues, s['dues'])):
@@ -1363,8 +1371,9 @@ def test_tab(ws, case, W):
     for name, value in at['categories'].items():
         check(f'Spent on {name}', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!C22:C1000)')
     names = [name for items in GROUPS.values() for name in items]
-    for name, good in at['limitRows'].items():
-        ok_rows('Categories', 'Categories', 'D', names.index(name) + 2, [good])
+    for name, says in at['limitRows'].items():
+        cell = f'Categories!D{names.index(name) + 2}'
+        check(f'Check of {name}', 1, f'IF({cell}={literal(says)},1,0)', f'={cell}')
     check('Limits shown', len(at['limits']), 'COUNT(Monthly!D22:D1000)')
     for name, value in at['limits'].items():
         check(f'Limit of {name}', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!D22:D1000)')
