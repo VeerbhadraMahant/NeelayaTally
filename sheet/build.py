@@ -220,6 +220,15 @@ def build(case=None):
     W = {}
     w = lambda name: f'Workings!${W[name]}:${W[name]}'
 
+    # a range cut to what is in use, so that no formula works through thousands of blank rows. The ends are kept in Lists
+    ends = dict(ledger='Lists!$I$2', plan='Lists!$J$2', due='Lists!$K$2', category='Lists!$L$2')
+    to = lambda name, end: f'Workings!${W[name]}$1:INDEX({w(name)},{ends[end]})'
+    used = lambda name: to(name, 'ledger')
+
+    def end(key, heading, formula):
+        cell = ends[key].split('!')[1].replace('$', '')
+        tabs['Lists'][cell.replace('2', '1')], tabs['Lists'][cell] = heading, formula
+
     def block(headings, formula):
         first = len(W) + 1
         for i, h in enumerate(headings):
@@ -353,49 +362,57 @@ def build(case=None):
         f'IF({w("Tab actual")}="",{debit},{real})-{credit}', f'IF({choice}="No payment",1,0)'])
     block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{{entries}}},LEFT({e("M")},2)="OK")', len(cols)) + ','
           + or_blank(f'FILTER({{{in_tabs}}},LEFT({w("Tab check")},2)="OK")', len(cols)) + '))')
-    per_row = lambda name, value: block([name], column(name, f'IF({w("Date")}="",,{value})', w('Date')))
+    # heading, Entries rows or one blank, client tab rows or one blank: never more than the dated rows and 3
+    end('ledger', 'Ledger end', f'=MIN(COUNT({w("Date")})+3,ROWS({w("Date")}))')
+    per_row = lambda name, value: block([name], column(name, f'IF({used("Date")}="",,{value})', used('Date')))
     # the names a row can be given are fixed here, so that renaming them in Categories cannot drop rows from Monthly
-    given = group(w('Category'))
+    given = group(used('Category'))
     for name, g in (('Project payment', 'Client receipt'), ('Other income', 'Firm income'), (FEE, 'Fee'), (UNSORTED, UNSORTED)):
-        given = f'IF({w("Category")}="{name}","{g}",{given})'
+        given = f'IF({used("Category")}="{name}","{g}",{given})'
     per_row('Group', given)
-    per_row('Part', f'{w("Who")}&"|"&{w("Category")}')
-    per_row('Received', f'IF({w("Group")}="Client receipt",{w("Credit")}-{w("Debit")},0)')
-    per_row('Fee', f'IF({w("Group")}="Fee",{w("Debit")}-{w("Credit")},0)')
-    per_row('Month', f'{w("Date")}-DAY({w("Date")})+1')
-    signed = f'IF({w("From")}="",1,-1)*{w("Moved")}'
-    per_row('Money in', f'IF(({w("Group")}="Client receipt")+({w("Group")}="Firm income"),{signed},0)')
-    costs = '+'.join(f'({w("Group")}="{g}")' for g in ('Labour', 'Materials', 'Company', 'Personal', UNSORTED))
+    per_row('Part', f'{used("Who")}&"|"&{used("Category")}')
+    per_row('Received', f'IF({used("Group")}="Client receipt",{used("Credit")}-{used("Debit")},0)')
+    per_row('Fee', f'IF({used("Group")}="Fee",{used("Debit")}-{used("Credit")},0)')
+    per_row('Month', f'{used("Date")}-DAY({used("Date")})+1')
+    signed = f'IF({used("From")}="",1,-1)*{used("Moved")}'
+    per_row('Money in', f'IF(({used("Group")}="Client receipt")+({used("Group")}="Firm income"),{signed},0)')
+    costs = '+'.join(f'({used("Group")}="{g}")' for g in ('Labour', 'Materials', 'Company', 'Personal', UNSORTED))
     per_row('Spent', f'IF({costs},-({signed}),0)')
     # spent on each part of a client's job: charged less what came back. A row for both gives Material to material, the rest to labour
-    charge = f'({w("Debit")}-{w("Credit")})'
-    per_row('Material charge', f'IF({costs},IF({w("Side")}="M",{charge},IF({w("Side")}="B",SIGN({charge})*{w("Material")},0)),0)')
-    per_row('Labour charge', f'IF(({costs})*(({w("Side")}="L")+({w("Side")}="B")),{charge}-{w("Material charge")},0)')
-    per_row('Kind', f'IF({w("Who")}<>"","Projects",IF(({w("Group")}="Personal")+({w("Group")}="{UNSORTED}"),{w("Group")},"Company"))')
+    charge = f'({used("Debit")}-{used("Credit")})'
+    per_row('Material charge', f'IF({costs},IF({used("Side")}="M",{charge},IF({used("Side")}="B",SIGN({charge})*{used("Material")},0)),0)')
+    per_row('Labour charge', f'IF(({costs})*(({used("Side")}="L")+({used("Side")}="B")),{charge}-{used("Material charge")},0)')
+    per_row('Kind', f'IF({used("Who")}<>"","Projects",IF(({used("Group")}="Personal")+({used("Group")}="{UNSORTED}"),{used("Group")},"Company"))')
     # the job plan. Raw cost is what was paid (not charged) less what came back, whatever the account
-    per_row('Paid out', f'IF({costs},{w("Raw cost")},0)')
-    per_row('Cost', f'IF({w("Who")}<>"",{w("Paid out")},0)')
+    per_row('Paid out', f'IF({costs},{used("Raw cost")},0)')
+    per_row('Cost', f'IF({used("Who")}<>"",{used("Paid out")},0)')
 
     # beside each line of the Job plan, as the projects are beside Project Information. XMATCH ignores capitals and reads no patterns
     pl = lambda c: f"'{PLAN}'!${c}${PLAN_HEAD}:${c}${PLAN_END}"
     aligned = lambda name, of=pl: cut(name, of('A'))
     lines = lambda name: f'Workings!${W[name]}$2:${W[name]}${ROOM}'  # without the heading: a match is the line number
     line = lambda name, value, of=pl: block([name], column(name, f'IF(LEFT({of("J")},2)="OK",{value},"")', of('A')))
+    some = lambda name, key: f'Workings!${W[name]}$2:INDEX({lines(name)},{ends[key]})'  # the lines up to the last in use
+
+    def last_line(key, heading, who):
+        cells = lines(who)  # not the typed cells: blank lines may be left between, and Check reads nothing from here
+        end(key, heading, f'=ARRAYFORMULA(MAX(1,MAX(IFERROR(({cells}<>"")*ROW({cells}),0))-1))')
     who, amount, done = key(pl('A')), pl('D'), f'({pl("E")}=TRUE)'
     block(['Line red'], column('Line red', f'IF(({pl("J")}="")+(LEFT({pl("J")},2)="OK"),"",IFERROR({who}))', pl('A')))
     line('Line who', who)
+    last_line('plan', 'Last plan line', 'Line who')
     line('Line job', f'{who}&"|"&{text(pl("B"))}')
     line('Line key', f'{who}&"|"&{text(pl("B"))}&"|"&{text(pl("C"))}')
 
     # which line each payment counts on: the same name, else the line for anyone, else for a payment with no name the only line
-    per_row('Row job', f'IF({w("Cost")}=0,"",{w("Who")}&"|"&TRIM({w("Category")}))')
-    job = w('Row job')
-    first, final = (f'XMATCH({job},{lines("Line job")},0,{way})' for way in (1, -1))
-    per_row('Plan line', f'IF({job}="",0,IFNA(XMATCH({job}&"|"&{w("Payee")},{lines("Line key")}),IFNA(XMATCH({job}&"|",{lines("Line key")}),'
-                         f'IF({w("Payee")}="",IFNA(IF({first}={final},{first},0),0),0))))')
+    per_row('Row job', f'IF({used("Cost")}=0,"",{used("Who")}&"|"&TRIM({used("Category")}))')
+    job = used('Row job')
+    first, final = (f'XMATCH({job},{some("Line job", "plan")},0,{way})' for way in (1, -1))
+    per_row('Plan line', f'IF({job}="",0,IFNA(XMATCH({job}&"|"&{used("Payee")},{some("Line key", "plan")}),IFNA(XMATCH({job}&"|",{some("Line key", "plan")}),'
+                         f'IF({used("Payee")}="",IFNA(IF({first}={final},{first},0),0),0))))')
     # a payment of a job that has a plan, on none of its lines
-    per_row('Outside', f'IF(({w("Cost")}<>0)*({w("Plan line")}=0)*ISNUMBER(XMATCH({w("Who")},{lines("Line who")})),1,0)')
-    per_row('Outside cost', f'IF({w("Outside")}=1,{w("Cost")},0)')  # apart, because SUMIFS does not take a column of names
+    per_row('Outside', f'IF(({used("Cost")}<>0)*({used("Plan line")}=0)*ISNUMBER(XMATCH({used("Who")},{some("Line who", "plan")})),1,0)')
+    per_row('Outside cost', f'IF({used("Outside")}=1,{used("Cost")},0)')  # apart, because SUMIFS does not take a column of names
 
     line('Line paid', f'ROUND(SUMIF({w("Plan line")},ROW({pl("A")})-{PLAN_HEAD},{w("Cost")}),2)')
     paid_line = aligned('Line paid')
@@ -424,13 +441,14 @@ def build(case=None):
     block(['Months'], f'={{"Months";SORT(UNIQUE({{{this_month};IFERROR(FILTER({w("Month")},ISNUMBER({w("Month")})),{this_month})}}),1,FALSE)}}')
     for r in range(2, 200):
         tabs['Workings'][f'{W["Months"]}{r}'].number_format = MONTH
-    category = w('Category list')
-    spent_in = lambda month: f'SUMIF(IF({w("Month")}={month},{w("Category")},""),{category},{w("Spent")})'
+    end('category', 'Category end', f'=COUNTA({w("Category list")})')  # the list has no gaps
+    category = to('Category list', 'category')
+    spent_in = lambda month: f'SUMIF(IF({used("Month")}={month},{used("Category")},""),{category},{used("Spent")})'
     each = lambda name, value: block([name], column(name, value, category))
-    limit = w('Category limit')
+    limit = to('Category limit', 'category')
     over = lambda spent: f'IF(ISNUMBER({limit}),IF({spent}>{limit},ROUND({spent}-{limit},2),""),"")'
     each('Category month', f'IF({category}="",0,ROUND({spent_in("Monthly!$B$5")},2))')
-    each('Category over', over(w('Category month')))
+    each('Category over', over(to('Category month', 'category')))
     # Home speaks of this month, whatever month Monthly shows
     each('Category now', f'IF({category}="","",{over(f"ROUND({spent_in(this_month)},2)")})')
     # in Lists, because home() cannot know the columns of Workings
@@ -458,21 +476,23 @@ def build(case=None):
     line('Line person', place(text(pl('C'))))
     # a payment with no name that counts on a line is for the name on that line. A No payment row is not a payment: a share of
     # a salary already counted where the salary was paid
-    per_row('Row person', f'IF({payee}="",IF({w("Unpaid share")}=1,0,XLOOKUP({w("Plan line")},SEQUENCE({ROOM - 1}),{lines("Line person")},0)),{place(payee)})')
+    paid_to = used('Payee')
+    per_row('Row person', f'IF({paid_to}="",IF({used("Unpaid share")}=1,0,XLOOKUP({used("Plan line")},SEQUENCE({ends["plan"]}),{some("Line person", "plan")},0)),{place(paid_to)})')
 
     # beside each line of Due. What was received for a purpose fills its lines by due date, then line order; no date comes last
     du = lambda c: f"'{DUE}'!${c}${DUE_HEAD}:${c}${DUE_END}"
     due = lambda name, value: line(name, value, du)
     mine = lambda name: aligned(name, du)
     due('Due who', key(du('A')))
+    last_line('due', 'Last Due line', 'Due who')
     due('Due for', text(du('B')))
     due('Due job', f'{key(du("A"))}&"|"&{text(du("B"))}')  # as Part in the ledger
     due('Due day', f'IF({du("D")}="","",{du("D")})')
     due('Due amount', number(du('C')))
     due('Due order', f'IF({du("D")}="",100000,{du("D")})*10000+ROW({du("A")})')
     # MAP: SUMIFS does not take a column of criteria here
-    before = (f'MAP({mine("Due job")},{mine("Due order")},LAMBDA(job,place,SUMIFS({lines("Due amount")},{lines("Due job")},job,'
-              f'{lines("Due order")},"<"&place)))')
+    before = (f'MAP({mine("Due job")},{mine("Due order")},LAMBDA(job,place,SUMIFS({some("Due amount", "due")},{some("Due job", "due")},job,'
+              f'{some("Due order", "due")},"<"&place)))')
     due('Due got', f'LET(spare,SUMIF({w("Part")},{mine("Due job")},{w("Received")})-{before},'
                    f'IF(spare>{mine("Due amount")},{mine("Due amount")},IF(spare>0,ROUND(spare,2),0)))')
     due('Due left', f'ROUND({mine("Due amount")}-{mine("Due got")},2)')
