@@ -8,7 +8,7 @@
  * @OnlyCurrentDoc
  */
 const INFO = 'Project Information', TEMPLATE = 'Client template', HOME = 'Home', ENTRIES = 'Entries', HEAD = 8;
-const TYPED = [0, 1, 2, 3, 4, 7, 10, 21]; // the columns people fill in: number, name, status, tab, three quotes, notes
+const TYPED = [0, 1, 2, 3, 4, 7, 10, 21, 24]; // the columns people fill in: number, name, status, tab, three quotes, notes, phone
 const ACCOUNTS = ['Current', 'Savings', 'Cash'];
 const PARTS = ['Labour and execution', 'Material', 'Both']; // as in build.py
 // the note of the last save is kept per person, so that someone else's save cannot replace it
@@ -57,6 +57,7 @@ function goEntries() { go(ENTRIES); }
 function goMonthly() { go('Monthly'); }
 function goJobPlan() { go('Job plan'); }
 function goPeople() { go('People'); }
+function goDue() { go('Due'); }
 function goCurrent() { go('Current'); }
 function goSavings() { go('Savings'); }
 function goCash() { go('Cash'); }
@@ -329,7 +330,7 @@ function newClient(book, typed) {
   const template = book.getSheetByName(TEMPLATE);
   if (!template) return 'The tab ' + TEMPLATE + ' is missing. File > Version history can bring it back.';
 
-  const rows = info.getRange(HEAD + 1, 1, info.getMaxRows() - HEAD, 22).getValues().map(r => r.map(v => String(v).trim()));
+  const rows = info.getRange(HEAD + 1, 1, info.getMaxRows() - HEAD, 25).getValues().map(r => r.map(v => String(v).trim()));
   const same = rows.findIndex(r => r[1].toLowerCase() === name.toLowerCase());
   if (same >= 0 && rows[same][3]) {
     return book.getSheetByName(rows[same][3])

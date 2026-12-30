@@ -162,3 +162,18 @@ Start: make the client `Test Client J` with New client. The payments are made wi
 | J10 | Money in 2000, Plywood, Current, Paid to `Vendor A` | Paid on the Plywood line 93,000.00. Spent on material falls by 2,000.00 |
 | J11 | Filter Paid to on Job plan by `Vendor A`, then clear the filter | One line shows. People is complete throughout |
 | J12 | Change the client's name in Project Information | Every figure stays |
+
+## K. Payments due
+
+Start: make the client `Test & Client K # सुनीता` with New client, on a copy with Home and the script. "Today" is the day of the test.
+
+| Step | Do | Expect |
+|---|---|---|
+| K1 | Due tab: for the client, Project payment, 30000, due ten days ago; then 40000, due two days ago; then 30000, due in three days | Every line is OK. Received 0 on each. Overdue, Overdue, Due this week. Overdue 70,000.00, Due this week 30,000.00. Home: "Overdue from clients: 70,000.00" |
+| K2 | Add payment: In 45000, Project payment, into Current | Received 30,000, 15,000 and 0. The first line says Paid and has no message. Overdue 25,000.00 |
+| K3 | Project Information, Phone in the client's row: `98765 43210`. On Due, click WhatsApp on the second line | WhatsApp opens for 919876543210 with "Hello Test & Client K # सुनीता, a gentle reminder: Project payment of Rs 25,000 for your project was due on (the date). Thank you." Nothing is sent |
+| K4 | Clear the phone, click WhatsApp again | WhatsApp asks whom to send to, with the same words |
+| K5 | A fourth line: the client, Design fee, 150000.50, no date | No date. The message says "Rs 1,50,000.50 for your project is due." |
+| K6 | A fifth line with For left blank | Red. No total changes, and the top says 1 red line is left out |
+| K7 | Add payment: Out 5000 from Current, Project payment, the client | Received on the second line falls to 10,000. Balances fall by 5,000 once |
+| K8 | On Home press Due | The Due tab opens |

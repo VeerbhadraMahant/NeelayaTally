@@ -57,7 +57,7 @@ entries.data.forEach(r => { r[12] = 'OK'; }); // the Check formula
 entries.rules['2,3'] = list(['P01 Sample', '']);
 entries.rules['2,4'] = list(['Plywood']);
 entries.rules['2,12'] = list(['Ram']);
-const info = Sheet('Project Information', 14, 24);
+const info = Sheet('Project Information', 14, 25);
 info.data[7][23] = 'Tab id';
 info.data[2][0] = 'New Client'; // as the master has it, with a capital C
 const sheets = [entries, info, Sheet('Home', 20, 7), Sheet('Client template', 20, 9)];
@@ -174,7 +174,9 @@ const watched = s => { const getRange = s.getRange.bind(s); s.getRange = (...arg
 sheets.forEach(watched);
 const insert = book.insertSheet;
 book.insertSheet = n => { wrote = true; return watched(insert(n)); };
+info.data[10][24] = '98765 43210'; // a row with only a phone typed is in use
 assert.ok(run.createClient('Read First').made);
+assert.equal(info.data[10][1], '');
 const first = info.data.find(r => r[1] === 'Read First');
 assert.equal(first[23], book.getSheetByName(first[3]).getSheetId()); // linked
 real.forEach(([s, getRange]) => { s.getRange = getRange; });
@@ -192,7 +194,7 @@ run.setupButtons();
 run.setupButtons();
 const home = book.getSheetByName('Home');
 assert.equal(home.images.length, run.IMAGES.length);
-assert.ok(['goJobPlan', 'goPeople'].every(f => run.IMAGES.some(i => i.run === f)));
+assert.ok(['goJobPlan', 'goPeople', 'goDue'].every(f => run.IMAGES.some(i => i.run === f)));
 assert.ok(home.images.every(i => i.title && i.script));
 assert.equal(info.images.length, 1);
 assert.equal(info.data[2][0], '');

@@ -6,12 +6,15 @@ Amounts are in paise here and in rupees in the file. A row's state is 1 for OK, 
 import datetime
 import json
 import random
+import re
 import sys
-from build import ACCOUNTS, FEE, GROUPS, PAID, PARTS, PLANNED, RECEIPTS, UNSORTED
+from build import ACCOUNTS, DUE_TYPED, FEE, GROUPS, PAID, PARTS, PLANNED, RECEIPTS, UNSORTED
 
 GROUP = {name: g for g, names in GROUPS.items() for name in names}
 COSTS = ('Labour', 'Materials', 'Company', 'Personal', UNSORTED)
 serial = lambda text: (datetime.date.fromisoformat(text) - datetime.date(1899, 12, 30)).days
+# due dates are set from the day the cases are made, in India: build and upload the same day
+TODAY = serial((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)).date().isoformat())
 paise = lambda rupees: round((rupees or 0) * 100)
 rupees = lambda p: p / 100
 is_number = lambda v: isinstance(v, (int, float))
@@ -157,7 +160,59 @@ def job_lines(plan, known, ledger):
                 planCost=rupees(cost), jobs=jobs, planBlank=sum(one['plan'] is None for one in good))
 
 
-def solve(name, entries, tabs, projects, real, month, plan=()):
+def indian(p):
+    """15000050 paise -> '1,50,000.50'. Paise show only when there are any."""
+    whole, rest = divmod(p, 100)
+    head, tail = str(whole)[:-3], str(whole)[-3:]
+    while head:
+        head, tail = head[:-2], f'{head[-2:]},{tail}'
+    return tail + (f'.{rest:02}' if rest else '')
+
+
+def dialled(phone):
+    s = re.sub('[ -]', '', str(phone or '')).removeprefix('+')
+    return '91' + s if re.fullmatch('[0-9]{10}', s) else s if re.fullmatch('[1-9][0-9]{10,14}', s) else ''
+
+
+def due_lines(due, info, ledger):
+    """Each line of Due: what was received for its purpose fills the good lines by due date, then line order."""
+    lines, good = [], []
+    for at, row in enumerate(due):
+        line = dict(state=None, received=None, left=None, status=None, message=None)
+        lines.append(line)
+        if all(blank(row.get(h)) for h in DUE_TYPED):
+            continue
+        who, what, amount, day = party(row.get('Client')), str(row.get('For') or '').strip(), row.get('Amount'), row.get('Due date')
+        fine = who in info and what in RECEIPTS and not bad_money(amount, 0.01) \
+            and (blank(day) or is_number(day) and day == int(day) and 36526 <= day < 100000)
+        line['state'] = 1 if fine else 0
+        if fine:
+            good.append((100000 if blank(day) else day, at, who, what, paise(amount), None if blank(day) else day))
+    spare = {(who, what): sum(m['credit'] - m['debit'] for m in ledger if m['client'] == who and m['category'] == what)
+             for _, _, who, what, _, _ in good}
+    received = dict(spare)
+    totals = dict(overdue=0, week=0)
+    for _, at, who, what, amount, day in sorted(good):
+        got = max(0, min(amount, spare[who, what]))
+        spare[who, what] -= got
+        left = amount - got
+        status = 'Paid' if not left else 'No date' if day is None else 'Overdue' if day < TODAY else 'Due this week' if day <= TODAY + 6 else 'Later'
+        if status in ('Overdue', 'Due this week'):
+            totals['overdue' if status == 'Overdue' else 'week'] += left
+        lines[at].update(received=rupees(got), left=rupees(left), status=status)
+        if left:
+            date = None if day is None else (datetime.date(1899, 12, 30) + datetime.timedelta(days=day)).strftime('%d-%b-%Y')
+            when = 'is due' if day is None else f"{'was' if day < TODAY else 'is'} due on {date}"
+            lines[at]['message'] = [f"https://wa.me/{dialled(info[who].get('Phone'))}?text=",
+                                    f"Hello {name_of(info[who].get('Client Name'))}, a gentle reminder: {what} of Rs {indian(left)} for your project {when}. Thank you."]
+    # nothing is lost or made up: a purpose's lines hold what was received for it, up to what they ask
+    for key, total in received.items():
+        mine = [(at, amount) for _, at, who, what, amount, _ in good if (who, what) == key]
+        assert sum(paise(lines[at]['received']) for at, _ in mine) == max(0, min(total, sum(a for _, a in mine)))
+    return dict(due=lines, dueTotals={k: rupees(v) for k, v in totals.items()})
+
+
+def solve(name, entries, tabs, projects, real, month, plan=(), due=()):
     known, seen_tabs, project_rows, info, own_tab = [], set(), [], {}, {}
     for p in projects:
         no = str(p.get('Project No') or '')
@@ -289,8 +344,8 @@ def solve(name, entries, tabs, projects, real, month, plan=()):
     categories = {c: spent([m for m in chosen if m['category'] == c]) for c in GROUP if GROUP[c] in COSTS}
     moved_in_tabs = [m for m in tab_moves if m['out'] or m['into']]
     everything, clients = sum(paise(a['now']) for a in accounts.values()), sum(paise(p['left']) for p in pages.values())
-    return dict(name=name, entries=entries, tabs=tabs, projects=projects, real=real, month=month, plan=list(plan), expected=dict(
-        **planning, jobs=jobs, notes=notes,
+    return dict(name=name, entries=entries, tabs=tabs, projects=projects, real=real, month=month, plan=list(plan), due=list(due), expected=dict(
+        **planning, **due_lines(due, info, ledger), jobs=jobs, notes=notes,
         entries=states, tabRows=tab_rows, projectRows=project_rows, projects={info[no]['Project No']: page for no, page in pages.items()},
         tabs=tab_pages, accounts=accounts, trend=trend, categories={c: v for c, v in categories.items() if v},
         top={**{f'{a} balance now': accounts[a]['now'] for a in ACCOUNTS}, 'All accounts': rupees(everything),
@@ -465,6 +520,39 @@ def job_plan():
     return case
 
 
+def expected_on(client, what, amount=None, days=None):
+    return {k: v for k, v in zip(DUE_TYPED, (client, what, amount, None if days is None else TODAY + days)) if v is not None}
+
+
+def due_money():
+    """Payments due: instalments filled by date, a refund, every status and red lines. The answers below are worked out by hand."""
+    real = {a: {'Opening balance': 0, 'Opening date': serial('2026-12-01')} for a in ACCOUNTS}
+    projects = [{'Project No': 'D1', 'Client Name': 'Asha & Sons', 'Phone': '98765 43210'}, {'Project No': 'D2', 'Client Name': 'सुनीता #2'}]
+    one, two = 'D1 Asha & Sons', 'D2 सुनीता #2'
+    entries = [in_entries('2026-12-02', 'Advance', one, 'Project payment', 45000, None, 'Current'),
+               in_entries('2026-12-03', 'Design', one, 'Design fee', 20000, None, 'Current'),
+               in_entries('2026-12-04', 'Sent back', one, 'Project payment', None, 5000, 'Current')]
+    due = [expected_on(one, 'Project payment', 30000, -10), expected_on(one, 'Project payment', 30000, 3),
+           expected_on(one, 'Project payment', 40000, -2), expected_on(one, 'Design fee', 20000), expected_on(one, 'Execution fee', 10000),
+           expected_on(two, 'Project payment', 5000, 30), expected_on(two, 'Carpenter', 100), expected_on(two, 'Project payment'),
+           expected_on(two, 'Design fee', 150000.5, 30)]
+    case = solve('Payments due', entries, {}, projects, real, '2026-12', due=due)
+    at = case['expected']
+    assert [l['state'] for l in at['due']] == [1, 1, 1, 1, 1, 1, 0, 0, 1]
+    assert [l['received'] for l in at['due']] == [30000, 0, 10000, 20000, 0, 0, None, None, 0]
+    assert [l['left'] for l in at['due']] == [0, 30000, 30000, 0, 10000, 5000, None, None, 150000.5]
+    assert [l['status'] for l in at['due']] == ['Paid', 'Due this week', 'Overdue', 'Paid', 'No date', 'Later', None, None, 'Later']
+    assert at['dueTotals'] == dict(overdue=30000, week=30000)
+    sent = [l['message'] for l in at['due']]
+    assert [m is None for m in sent] == [True, False, False, True, False, False, True, True, False]
+    assert sent[2][0] == 'https://wa.me/919876543210?text=' and sent[5][0] == 'https://wa.me/?text='
+    assert sent[2][1].startswith('Hello Asha & Sons, a gentle reminder: Project payment of Rs 30,000 for your project was due on ')
+    assert 'Rs 1,50,000.50 for' in sent[8][1]
+    without = solve('Payments due', entries, {}, projects, real, '2026-12')['expected']
+    assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a line that is due changes no money
+    return case
+
+
 def made_up(seed, entries, clients, per_list, lines=8):
     """Random rows. About one in seven has something wrong with it."""
     rnd = random.Random(seed)
@@ -474,7 +562,8 @@ def made_up(seed, entries, clients, per_list, lines=8):
     # the same name in two spellings, and one with a pattern character
     paid_to = lambda: {'Paid to': rnd.choice(['Ram', 'ram ', 'Sita', 'Shop One', 'Shop *', 'Vendor A'])} if rnd.random() < 0.6 else {}
     projects = [{'Project No': f'R{i}', 'Client Name': f'Sample client {i}', 'Status': rnd.choice(['Active', 'Closed']), 'Tab name': f'R{i} Sample',
-                 'Design': rnd.choice([None, amount()]), 'Execution': amount(), 'Project': amount()} for i in range(1, clients + 1)]
+                 'Design': rnd.choice([None, amount()]), 'Execution': amount(), 'Project': amount(),
+                 'Phone': (None, '98765 43210', '+91-98765-43210', '12345', '098765 43210', 9876543210)[i % 6]} for i in range(1, clients + 1)]
     projects += [{'Project No': 'R1', 'Client Name': 'Number used twice'}, {'Project No': 'two words'}, {'Client Name': 'No number'},
                  {'Project No': 'X1', 'Status': 'Paused'}, {'Project No': 7, 'Client Name': 'No tab'}, {'Project No': 'X2', 'Tab name': 'R2 Sample'}]
 
@@ -560,7 +649,19 @@ def made_up(seed, entries, clients, per_list, lines=8):
     # one line whose returns are above its payments: the first, so that no line above can make it red
     plan[0] = planned('R1 Sample client 1', 'Glass', 'Vendor A', 5000)
     rows.append(in_entries('2027-02-01', 'made up', 'R1 Sample client 1', 'Glass', 90_000_000, None, 'Current', payee='Vendor A'))
-    return entries_of(rows), tabs, projects, real, '2027-02', plan
+
+    def due_line(i):
+        row = expected_on(f'R{i} Sample client {i}', rnd.choice(RECEIPTS), rnd.choice([amount(), rnd.randint(1, 300) * 10000]),  # some above all that was received
+                          rnd.choice([None, 0, 6, 7, -1, rnd.randint(-60, 60), rnd.randint(-60, 60), rnd.randint(-60, 60)]))
+        if rnd.random() < 0.1:
+            heading, value = rnd.choice([('Client', 'Z9 Nobody'), ('Client', None), ('For', 'Carpenter'), ('For', None), ('Amount', None), ('Amount', 'ten'),
+                                         ('Amount', 0), ('Amount', 10.005), ('Due date', 'soon'), ('Due date', TODAY + 0.5)])
+            row.pop(heading, None)
+            if value is not None:
+                row[heading] = value
+        return row
+    due = [due_line(i) for i in range(1, clients + 1) for _ in range(lines)]
+    return entries_of(rows), tabs, projects, real, '2027-02', plan, due
 
 
 def entries_of(rows):
@@ -576,7 +677,7 @@ def move(row, client, part):
                      paid if actual is None else actual, account, into, None if actual is None else paid, part, row.get('Paid to'))))
 
 
-def swapped(entries, tabs, projects, real, month, plan):
+def swapped(entries, tabs, projects, real, month, plan, due):
     """Every good payment of a client tab typed in Entries instead. Balances must not change."""
     names = {p.get('Tab name'): f"{p['Project No']} {p['Client Name']}" for p in projects if p.get('Tab name') and p.get('Client Name')}
     known = [party(n) for n in names.values()]
@@ -587,18 +688,22 @@ def swapped(entries, tabs, projects, real, month, plan):
             goes = [PAID.get(r.get('Paid from'), (None,))[0] and read(r, True, party(names[tab]), known, real) and r.get('Actually paid') != 0 for r in rows]
             entries += entries_of(move(r, names[tab], part) for r, g in zip(rows, goes) if g)
             left[tab].append([r for r, g in zip(rows, goes) if not g])
-    return entries, left, projects, real, month, plan
+    return entries, left, projects, real, month, plan, due
 
 
 if __name__ == '__main__':
     small = made_up(1, 300, 4, 60)
     half_filled = {**small[3], 'Current': {k: v for k, v in small[3]['Current'].items() if k != 'Date checked'}}  # the opening still counts
     cases = [patterns(), solve('Nothing typed', [], {}, [], half_filled, small[4]), solve('Random', *small), solve('The same, typed in Entries', *swapped(*small)), solve('Large', *made_up(2, 4500, 15, 200, 66)), parts(),
-             job_plan()]
+             job_plan(), due_money()]
     one, other = (c['expected'] for c in cases[2:4])
     assert one['top'] == other['top'] and one['projects'] == other['projects'] and one['trend'] == other['trend']
     assert one['plan'] == other['plan'] and one['jobs'] == other['jobs'] and one['people'] == other['people']
     assert any((line['paid'] or 0) < 0 for line in one['plan'])
+    assert one['due'] == other['due']
+    assert {line['status'] for line in one['due']} >= {'Paid', 'Overdue', 'Due this week', 'Later', 'No date', None}
+    without = solve('Random', *small[:6])['expected']
+    assert all(one[k] == without[k] for k in ('accounts', 'projects', 'top'))
     spent = lambda at: {tab: (p['labourSpent'], p['materialSpent']) for tab, p in at['tabs'].items()}
     assert spent(one) == spent(other)  # typed in Entries with the same Part, a part's spending must not change
     json.dump(cases, open(sys.argv[1], 'w', encoding='utf-8'))

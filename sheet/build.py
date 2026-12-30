@@ -53,13 +53,16 @@ INFO = 'Project Information'
 TEMPLATE = 'Client template'
 HOME, HOME_ID, TAB_ID = 'Home', 1700000001, 'X'  # TAB_ID: a hidden column of Project Information that buttons.gs fills
 HOME_CLIENTS = 100  # projects listed on Home
-HOME_HEAD = 17  # the heading row of that list
+HOME_HEAD = 18  # the heading row of that list
 PLAN, PEOPLE = 'Job plan', 'People'
 PLAN_HEAD, PLAN_END = 5, 1005  # its heading row and last row: 1,000 lines
-# shortcut: the rows of Workings read back for the plan, the projects and the names of People. Past about 1,000 rows inserted
-# in the plan or the projects the totals break; raise it then
+# shortcut: the rows of Workings read back for the plan, Due, the projects and the names of People. Past about 1,000 rows inserted
+# in the plan, Due or the projects the totals break; raise it then
 ROOM = 2001
 PLANNED = ['Client', 'Trade', 'Paid to', 'Plan', 'Done', 'Notes']  # the typed columns, A to F
+DUE = 'Due'
+DUE_HEAD, DUE_END = 5, 1005  # its heading row and last row: 1,000 lines
+DUE_TYPED = ['Client', 'For', 'Amount', 'Due date', 'Notes']  # A to E
 # the buttons on Home: the function in buttons.gs, its words, column and row on Home, width, height, look
 BUTTONS = [
     ('showAddPayment', 'Add payment', 2, 11, 240, 56, 'main'), ('showNewClient', 'New client', 4, 11, 240, 56, 'main'),
@@ -69,7 +72,8 @@ BUTTONS = [
     ('goCash', 'Cash account', 6, 13, 240, 34, 'small'),
     ('goProjects', INFO, 2, 14, 240, 34, 'small'), ('goRealBalance', 'Real balance', 4, 14, 240, 34, 'small'),
     ('goCategories', 'Categories', 6, 14, 240, 34, 'small'), ('goHelp', 'Help', 2, 15, 240, 34, 'small'),
-    ('goJobPlan', 'Job plan', 4, 15, 240, 34, 'small'), ('goPeople', 'People', 6, 15, 240, 34, 'small')]
+    ('goJobPlan', 'Job plan', 4, 15, 240, 34, 'small'), ('goPeople', 'People', 6, 15, 240, 34, 'small'),
+    ('goDue', 'Due', 2, 16, 240, 34, 'small')]
 LOOKS = {'main': ('1F5F68', 'FFFFFF', 19), 'next': ('D7E9EA', '143C42', 19), 'small': ('ECEFF1', '24333D', 14)}  # fill, words, size
 HEAD, INFO_HEAD, END = 15, 8, 1000  # the heading row of a client tab's lists, of Project Information, and the last row of both
 
@@ -77,6 +81,7 @@ INK, PEACH, LINE, SOFT, TYPED = '000000', 'F9CB9C', 'D9D9D9', '666666', 'FFF9E8'
 DAY, MONTH = 'dd-mmm-yyyy', 'mmm yyyy'
 # shortcut: only amounts above zero get lakh commas, a format allows two conditions; the India locale would give the rest but is Hindi
 MONEY = r'[>=10000000]##\,##\,##\,##0.00;[>=100000]##\,##\,##0.00;#,##0.00'
+WHOLE = MONEY.replace('.00', '')  # in a message, paise show only when there are any
 thin = Side(style='thin', color=LINE)
 
 
@@ -173,7 +178,7 @@ def build(case=None):
     for row in case['projects'] if case else ():
         if row.get('Tab name') in case['tabs']:
             clients.setdefault(row['Tab name'], row['Project No'])
-    names = ['Entries', *clients, TEMPLATE, PLAN, PEOPLE, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
+    names = ['Entries', *clients, TEMPLATE, PLAN, PEOPLE, DUE, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
     tabs = {name: wb.create_sheet(name) for name in names}
     del wb['Sheet']
 
@@ -232,9 +237,12 @@ def build(case=None):
         last='""') + ')')
     good = f'({side("Project filled")}=1)*({side("Project problem")}="")*(ROW({p("A")})>{INFO_HEAD})'
     quotes = ['Design quote', 'Execution quote', 'Project quote']
-    cols = ['Project list', 'Party', 'Party name', 'Party tab', *quotes]
+    cols = ['Project list', 'Party', 'Party name', 'Party tab', *quotes, 'Party phone']
+    # as wa.me wants it: digits with the country's 91. Anything else is blank, and the person then chooses the contact
+    dialled = f'REGEXREPLACE(REGEXREPLACE({p("Y")}&"","[ -]",""),"^[+]","")'
+    phone = f'IF(REGEXMATCH({dialled},"^[0-9]{{10}}$"),"91"&{dialled},IF(REGEXMATCH({dialled},"^[1-9][0-9]{{10,14}}$"),{dialled},""))'
     block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{TRIM({no}&" "&{p("B")}),"#"&UPPER({no}),{text(p("B"))},'
-          f'IF({side("Tab problem")}="",{tab},""),{",".join(number(p(c)) for c in "EHK")}}},{good})', len(cols)) + '))')
+          f'IF({side("Tab problem")}="",{tab},""),{",".join(number(p(c)) for c in "EHK")},{phone}}},{good})', len(cols)) + '))')
     about = lambda who, what, missing='""': f'XLOOKUP({who},{w("Party")},{w(what)},{missing})'
 
     # every row typed in the client tabs. LIST without Balance, and the Check beside it
@@ -340,9 +348,9 @@ def build(case=None):
 
     # beside each line of the Job plan, as the projects are beside Project Information. XMATCH ignores capitals and reads no patterns
     pl = lambda c: f"'{PLAN}'!${c}${PLAN_HEAD}:${c}${PLAN_END}"
-    aligned = lambda name: cut(name, pl('A'))
+    aligned = lambda name, of=pl: cut(name, of('A'))
     lines = lambda name: f'Workings!${W[name]}$2:${W[name]}${ROOM}'  # without the heading: a match is the line number
-    line = lambda name, value: block([name], column(name, f'IF(LEFT({pl("J")},2)="OK",{value},"")', pl('A')))
+    line = lambda name, value, of=pl: block([name], column(name, f'IF(LEFT({of("J")},2)="OK",{value},"")', of('A')))
     who, amount, done = key(pl('A')), pl('D'), f'({pl("E")}=TRUE)'
     line('Line who', who)
     line('Line job', f'{who}&"|"&{text(pl("B"))}')
@@ -404,6 +412,31 @@ def build(case=None):
     per_row('Row person', place(payee))
     line('Line person', place(text(pl('C'))))
 
+    # beside each line of Due. What was received for a purpose fills its lines by due date, then line order; no date comes last
+    du = lambda c: f"'{DUE}'!${c}${DUE_HEAD}:${c}${DUE_END}"
+    due = lambda name, value: line(name, value, du)
+    mine = lambda name: aligned(name, du)
+    due('Due who', key(du('A')))
+    due('Due for', text(du('B')))
+    due('Due job', f'{key(du("A"))}&"|"&{text(du("B"))}')  # as Part in the ledger
+    due('Due day', f'IF({du("D")}="","",{du("D")})')
+    due('Due amount', number(du('C')))
+    due('Due order', f'IF({du("D")}="",100000,{du("D")})*10000+ROW({du("A")})')
+    # MAP: SUMIFS does not take a column of criteria here
+    before = (f'MAP({mine("Due job")},{mine("Due order")},LAMBDA(job,place,SUMIFS({lines("Due amount")},{lines("Due job")},job,'
+              f'{lines("Due order")},"<"&place)))')
+    due('Due got', f'LET(spare,SUMIF({w("Part")},{mine("Due job")},{w("Received")})-{before},'
+                   f'IF(spare>{mine("Due amount")},{mine("Due amount")},IF(spare>0,ROUND(spare,2),0)))')
+    due('Due left', f'ROUND({mine("Due amount")}-{mine("Due got")},2)')
+    owed, day = mine('Due left'), mine('Due day')
+    due('Due status', choose((f'{owed}=0', '"Paid"'), (f'{day}=""', '"No date"'), (f'{day}<TODAY()', '"Overdue"'),
+                             (f'{day}<=TODAY()+6', '"Due this week"'), last='"Later"'))
+    rs = f'TEXT({owed},IF({owed}=ROUND({owed},0),"{WHOLE}","{MONEY}"))'
+    when = f'IF({day}="","is due",IF({day}<TODAY(),"was","is")&" due on "&TEXT({day},"dd-mmm-yyyy"))'
+    words = (f'"Hello "&{about(mine("Due who"), "Party name")}&", a gentle reminder: "&{mine("Due for")}&" of Rs "&{rs}'
+             f'&" for your project "&{when}&". Thank you."')
+    due('Due link', f'IF({owed}=0,"","https://wa.me/"&{about(mine("Due who"), "Party phone")}&"?text="&ENCODEURL({words}))')
+
     # the right half of Entries: what the client tabs paid or received
     out = f'{w("From")}<>""'
     ws['N1'] = 'Typed in the client tabs'
@@ -454,6 +487,7 @@ def build(case=None):
     info_tab(tabs[INFO], w, side)
     plan_tab(tabs[PLAN], w, about, group, aligned)
     people_tab(tabs[PEOPLE], w, about, lines)
+    due_tab(tabs[DUE], w, aligned)
     for name in [*clients, TEMPLATE]:
         client_tab(tabs[name], w, about, group, paid)
     monthly_tab(tabs['Monthly'], w)
@@ -462,6 +496,8 @@ def build(case=None):
     # an upload drops blank rows past 1,000, and then inserts rows inside every range that reaches past them. A value keeps
     # both tabs long enough: an unticked Done box leaves its line empty
     tabs[PLAN][f'E{PLAN_END}'] = False
+    tabs[DUE][f'K{DUE_END}'] = 0  # beside the columns, not shown
+    tabs[DUE][f'K{DUE_END}'].number_format = ';;;'
     tabs['Workings'].cell(ROOM, len(W) + 1, 0)
     if case:
         fill(tabs, case, clients)
@@ -532,7 +568,7 @@ def info_tab(ws, w, side):
         ws.cell(4, c, h), ws.cell(5, c, f)
     for c, h in ((5, 'Design Fees'), (8, 'Execution Fees'), (11, 'Project Fees'), (14, 'In total'), (19, PLAN)):
         ws.cell(INFO_HEAD - 1, c, h)
-    for c, h in zip('ABCDEHKV', ['Project No', 'Client Name', 'Status', 'Tab name', 'Quote', 'Quote', 'Quote', 'Notes']):
+    for c, h in zip('ABCDEHKVY', ['Project No', 'Client Name', 'Status', 'Tab name', 'Quote', 'Quote', 'Quote', 'Notes', 'Phone']):
         ws[f'{c}{INFO_HEAD}'] = h
     area = lambda c: f'${c}${INFO_HEAD}:${c}${END}'
     shown = f'({side("Project filled")}=1)*({side("Project problem")}="")'
@@ -559,14 +595,44 @@ def info_tab(ws, w, side):
                                  f'IF({side("Tab problem")}<>"",{side("Tab problem")},"OK")))', area('A'))
 
 
+def status_line(check, headings, left_out):
+    """A2 of a tab of typed lines: how many are red, or that something was typed over an automatic column."""
+    red = f'COUNTIF({check},"?*")-1-COUNTIF({check},"OK*")'
+    return ('=IF(' + '+'.join(f'ISERROR({c})' for c in headings) + '>0,"Something was typed over an automatic column. Undo it, or clear those cells below the heading.",'
+            f'IF({red}=0,"Every line is OK.","{left_out}: "&({red})&"."))')
+
+
+def due_tab(ws, w, aligned):
+    """One line per expected client payment. A to E are typed; F to J are each one formula in the heading row."""
+    area = lambda c: f'${c}${DUE_HEAD}:${c}${DUE_END}'
+    client, what, amount, day, check = map(area, 'ABCDJ')
+    ws['A1'] = DUE
+    ws['A2'] = status_line(check, [f'{c}{DUE_HEAD}' for c in 'FGHIJ'], 'Red lines are left out')
+    for label, value, status in (('A3', 'B3', 'Overdue'), ('C3', 'D3', 'Due this week')):
+        ws[label], ws[value] = status, f'=ROUND(SUMIF({w("Due status")},"{status}",{w("Due left")}),2)'
+    for c, h in enumerate(DUE_TYPED, 1):
+        ws.cell(DUE_HEAD, c, h)
+    good = f'LEFT({check},2)="OK"'
+    for c, h, name in (('F', 'Received', 'Due got'), ('G', 'Still due', 'Due left'), ('H', 'Status', 'Due status')):
+        ws[f'{c}{DUE_HEAD}'] = column(h, f'IF({good},{aligned(name, area)},)', area('A'))
+    link = aligned('Due link', area)
+    ws[f'I{DUE_HEAD}'] = column('Message', f'IF({good},IF({link}="","",HYPERLINK({link},"WhatsApp")),)', area('A'))
+    ws[f'J{DUE_HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
+        f'who,{key(client)}',
+        f'IF(ROW({client})=MIN(ROW({client})),"Check",IF(LEN(TRIM({"&".join(map(area, "ABCDE"))}))=0,,' + choose(
+            (f'(who="")+ISNA(XMATCH(who,{w("Party")}))', f'"Choose a client that is in {INFO} and OK there."'),
+            (f'ISNA(XMATCH({text(what)},{{{",".join(chr(34) + r + chr(34) for r in RECEIPTS)}}}))', f'"Choose {", ".join(RECEIPTS[:2])} or {RECEIPTS[2]}."'),
+            (f'IF(ISNUMBER({amount}),({amount}<=0)+(ABS({amount}-ROUND({amount},2))>0.00001)>0,TRUE)', '"Type the amount as a number above zero, with at most two decimals."'),
+            (f'({day}<>"")*IF(ISNUMBER({day}),(({day}<36526)+({day}>=100000)+({day}<>INT({day})))>0,TRUE)', '"Enter a real date, such as 5-Dec-2026, or leave it blank."'),
+            last='"OK"') + '))']) + '))'
+
+
 def plan_tab(ws, w, about, group, aligned):
     """One line per client, trade and person. A to F are typed; G to J are each one formula in the heading row."""
     area = lambda c: f'${c}${PLAN_HEAD}:${c}${PLAN_END}'
     check = area('J')
-    red = f'COUNTIF({check},"?*")-1-COUNTIF({check},"OK*")'
     ws['A1'] = PLAN
-    ws['A2'] = ('=IF(' + '+'.join(f'ISERROR({c}{PLAN_HEAD})' for c in 'GHIJ') + '>0,"Something was typed over an automatic column. Undo it, or clear those cells below the heading.",'
-                f'IF({red}=0,"Every line is OK.","Red lines are left out of the plan: "&({red})&"."))')
+    ws['A2'] = status_line(check, [f'{c}{PLAN_HEAD}' for c in 'GHIJ'], 'Red lines are left out of the plan')
     ws['A3'], ws['B3'] = 'Still to pay, all jobs', f'=ROUND(SUM({w("Line left")}),2)'
     ws['C3'] = f'=LET(n,COUNTIF({w("Outside")},1),IF(n=0,"","Payments not in the plan: "&n&". See People."))'
     for c, h in enumerate(PLANNED, 1):
@@ -796,6 +862,14 @@ def help_tab(ws):
                  'Still to pay is 80,000 but the money left is 25,000, so the job is Short by 55,000.']:
         ws.append([line])
     ws.append([])
+    ws.append(['Payments due'])
+    for line in ['On the Due tab, type one line for each payment you expect from a client: the client, what it is for, the amount and the day it is due.',
+                 'Received fills itself in from what the client has paid for that purpose. It fills the line due first, then the next. Lines with no date come last.',
+                 'Status says Paid, Overdue, Due this week (today and the next six days), Later or No date. The totals are at the top, and Home shows what is overdue.',
+                 'WhatsApp under Message opens a reminder with the words filled in. Nothing is sent until you press Send there.',
+                 f"Type the client's number under Phone, far to the right in {INFO}. A ten-digit number gets 91 in front. Without one, you choose the contact."]:
+        ws.append([line])
+    ws.append([])
     ws.append(['Paid from', 'Use it when', 'Made-up example'])
     for row in [('Current, Savings, Cash', 'Money left that account. For a credit, money arrived there.', '12,000 debit, Carpenter, Cash'),
                 ('Current to Savings, Cash to Savings', "The firm takes its fee out of the client's money", f'11,000 debit, {FEE}, Current to Savings'),
@@ -950,22 +1024,37 @@ def style(tabs, W, clients):
     ws = tabs[INFO]
     title(ws, 'A1')
     ws.sheet_view.showGridLines = False
-    widths(ws, 17, 26, 17, 22, 17, *[16] * 16, 26, 52)
+    widths(ws, 17, 26, 17, 22, 17, *[16] * 16, 26, 52, 16, 18)
     header(ws, 4, last=6)
     body(ws, [5], range(1, 7), {c: MONEY for c in range(1, 7)})
     for c in 'ABCDEF':
         ws[f'{c}5'].font = bold
-    body(ws, range(INFO_HEAD + 1, 301), range(1, 24), {c: MONEY for c in range(5, 22)}, (1, 2, 3, 4, 5, 8, 11, 22))
+    body(ws, range(INFO_HEAD + 1, 301), [*range(1, 24), 25], {c: MONEY for c in range(5, 22)}, (1, 2, 3, 4, 5, 8, 11, 22, 25))
     pick(ws, f'C{INFO_HEAD + 1}:C300', 'Lists!$E$2:$E$3', 'Choose Active or Closed.')
     for c in 'PU':  # money left, and free after paying
         first = f'{c}{INFO_HEAD + 1}'
         ws.conditional_formatting.add(f'{first}:{c}300', FormulaRule(formula=[f'AND(ISNUMBER(${first}),${first}<0)'], fill=paint('EA9999')))
     mark(ws, 'A', 'W', (INFO_HEAD + 1, 300), 'W')
-    header(ws, INFO_HEAD - 1, 5, 21), header(ws, INFO_HEAD, last=23)
+    header(ws, INFO_HEAD - 1, 5, 21), header(ws, INFO_HEAD, last=23), header(ws, INFO_HEAD, 25, 25)
     for c, colour in ((5, 'CFE2F3'), (6, 'B6D7A8'), (7, 'EA9999')):
         for i in (0, 3, 6):
             header(ws, INFO_HEAD, c + i, c + i, colour)
     ws.freeze_panes = f'C{INFO_HEAD + 1}'
+
+    ws = tabs[DUE]
+    rows = range(DUE_HEAD + 1, DUE_END + 1)
+    title(ws, 'A1')
+    widths(ws, 24, 18, 14, 14, 30, 14, 14, 16, 12, 44)
+    ws['A3'].font = ws['B3'].font = ws['C3'].font = ws['D3'].font = bold
+    ws['B3'].number_format = ws['D3'].number_format = MONEY
+    body(ws, rows, range(1, 11), {3: MONEY, 4: DAY, 6: MONEY, 7: MONEY}, range(1, 6))
+    pick(ws, f'A{rows[0]}:A{DUE_END}', projects, f'Add the client in {INFO} first.')
+    pick(ws, f'B{rows[0]}:B{DUE_END}', f'"{",".join(RECEIPTS)}"', f'Choose {", ".join(RECEIPTS)}.')
+    mark(ws, 'A', 'J', (rows[0], DUE_END), 'J')
+    for status, colour in (('Overdue', red), ('Due this week', amber)):
+        ws.conditional_formatting.add(f'H{rows[0]}:H{DUE_END}', FormulaRule(formula=[f'$H{rows[0]}="{status}"'], fill=colour))
+    header(ws, DUE_HEAD, last=10)
+    ws.freeze_panes = f'A{DUE_HEAD + 1}'
 
     ws = tabs['Categories']
     body(ws, range(2, 201), range(1, 4), {}, (1, 2))
@@ -1006,7 +1095,7 @@ def style(tabs, W, clients):
         table = row[1].value is not None
         for c in row:
             c.font, c.alignment = plain, Alignment(vertical='top', wrap_text=table)
-        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan'):
+        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan', 'Payments due'):
             row[0].font = Font(name='Merriweather', size=14, color=INK)
         if first in ('Paid from', 'In Entries', 'Job plan line'):
             header(ws, row[0].row, last=3)
@@ -1014,7 +1103,7 @@ def style(tabs, W, clients):
         header(tabs[name], 1)
         tabs[name].freeze_panes = 'A2'
         tabs[name].sheet_state = 'hidden'
-    for name in ('Entries', *clients, PLAN, INFO, 'Categories', 'Real balance'):
+    for name in ('Entries', *clients, PLAN, DUE, INFO, 'Categories', 'Real balance'):
         tabs[name].sheet_properties.tabColor = 'F6B26B'
     for name in (PEOPLE, *ACCOUNTS, 'Monthly'):
         tabs[name].sheet_properties.tabColor = '6FA8DC'
@@ -1027,7 +1116,7 @@ def fill(tabs, case, clients):
             value = row.get(heading)
             if value in ('', None):
                 continue
-            if heading.startswith(('Date', 'Opening date')) and isinstance(value, int):
+            if heading.startswith(('Date', 'Opening date', 'Due date')) and isinstance(value, int):
                 value = datetime.datetime(1899, 12, 30) + datetime.timedelta(days=value)
             ws.cell(r, c, value)
     for r, row in enumerate(case['entries'], 2):
@@ -1039,8 +1128,10 @@ def fill(tabs, case, clients):
                 put(tabs[name], r, [(start + i, h) for i, h in enumerate(LIST) if h != 'Balance'], row)
     for r, row in enumerate(case['plan'], PLAN_HEAD + 1):
         put(tabs[PLAN], r, enumerate(PLANNED, 1), row)
+    for r, row in enumerate(case['due'], DUE_HEAD + 1):
+        put(tabs[DUE], r, enumerate(DUE_TYPED, 1), row)
     for r, row in enumerate(case['projects'], INFO_HEAD + 1):
-        put(tabs[INFO], r, [(1, 'Project No'), (2, 'Client Name'), (3, 'Status'), (4, 'Tab name'), (5, 'Design'), (8, 'Execution'), (11, 'Project')], row)
+        put(tabs[INFO], r, [(1, 'Project No'), (2, 'Client Name'), (3, 'Status'), (4, 'Tab name'), (5, 'Design'), (8, 'Execution'), (11, 'Project'), (25, 'Phone')], row)
     for r, acc in enumerate(ACCOUNTS, 2):
         put(tabs['Real balance'], r, [(2, 'Opening balance'), (3, 'Opening date'), (4, 'Real balance'), (5, 'Date checked')], case['real'][acc])
     tabs['Monthly']['B4'] = datetime.datetime.strptime(case['month'], '%Y-%m')
@@ -1110,6 +1201,24 @@ def test_tab(ws, case, W):
             check(f'{what} blank', 1, f'IF({cell}="",1,0)', f'={cell}')
         else:
             check(what, value, cell)
+    literal = lambda words: '"' + words.replace('"', '""') + '"'
+    for r, line in enumerate(at['due'], DUE_HEAD + 1):
+        cell = lambda c: f"'{DUE}'!{c}{r}"
+        if line['state'] is None:
+            check(f'{DUE} row {r} empty', 1, f'IF({cell("J")}="",1,0)', f'={cell("J")}')
+        else:
+            ok_rows(DUE, DUE, 'J', r, [line['state']])
+        shows(f'{DUE} row {r} received', line['received'], cell('F'))
+        shows(f'{DUE} row {r} still due', line['left'], cell('G'))
+        # the address behind the word WhatsApp is in Workings; the sheet encodes the expected words itself
+        sent = line['message']
+        address = f'{literal(sent[0])}&ENCODEURL({literal(sent[1])})' if sent else '""'
+        check(f'{DUE} row {r} status and message', 1, f'IF(AND({cell("H")}={literal(line["status"] or "")},{cell("I")}="{"WhatsApp" if sent else ""}",'
+              f'Workings!{W["Due link"]}{r - DUE_HEAD + 1}&""={address}),1,0)', f'={cell("H")}')
+    for key_, c in (('overdue', 'B3'), ('week', 'D3')):
+        check(f'{DUE} {key_}', at['dueTotals'][key_], f"'{DUE}'!{c}")
+    red = sum(line['state'] == 0 for line in at['due'])
+    check(f'{DUE} status', 1, f'IF(\'{DUE}\'!A2="{f"Red lines are left out: {red}." if red else "Every line is OK."}",1,0)', f"='{DUE}'!A2")
     numbers = {row.get('Tab name'): str(row.get('Project No')) for row in reversed(case['projects'])}  # the first to name a tab has it
     for name in at['tabs']:
         no, t = numbers[name], f'{quoted(name)}!'
@@ -1165,25 +1274,26 @@ def finish(sheets, extra=()):
         box = dict(sheetId=sheets[name][0], startRowIndex=first, endRowIndex=last, startColumnIndex=left, endColumnIndex=right)
         return {k: v for k, v in box.items() if v is not None}
     requests = [{'updateSpreadsheetProperties': {'properties': {'locale': 'en_GB', 'timeZone': 'Asia/Kolkata'}, 'fields': 'locale,timeZone'}}]
-    for name, rows in (('Entries', ROWS + 1), (PLAN, PLAN_END), (PEOPLE, STEPS + 1), ('Workings', STEPS + 1), *((name, STEPS + 1) for name in ACCOUNTS)):
+    for name, rows in (('Entries', ROWS + 1), (PLAN, PLAN_END), (DUE, DUE_END), (PEOPLE, STEPS + 1), ('Workings', STEPS + 1), *((name, STEPS + 1) for name in ACCOUNTS)):
         if sheets[name][1] < rows:
             requests.append({'appendDimension': {'sheetId': sheets[name][0], 'dimension': 'ROWS', 'length': rows - sheets[name][1]}})
     if sheets['Entries'][1] < ROWS + 1:
         for kind in ('FORMAT', 'DATA_VALIDATION'):
             requests.append({'copyPaste': {'source': area('Entries', 1, 2, 0, 24), 'pasteType': 'PASTE_' + kind,
                                            'destination': area('Entries', 2, ROWS + 1, 0, 24)}})
-    lines = lambda left, right: area(PLAN, PLAN_HEAD, PLAN_END, left, right)
-    for kind in ('FORMAT', 'DATA_VALIDATION'):
-        requests.append({'copyPaste': {'source': area(PLAN, PLAN_HEAD, PLAN_HEAD + 1, 0, 10), 'pasteType': 'PASTE_' + kind,
-                                       'destination': area(PLAN, PLAN_HEAD + 1, PLAN_END, 0, 10)}})
-    requests.append({'setDataValidation': {'range': lines(4, 5), 'rule': {'condition': {'type': 'BOOLEAN'}}}})  # the Done tick boxes
-    requests.append({'setBasicFilter': {'filter': {'range': area(PLAN, PLAN_HEAD - 1, PLAN_END, 0, 10)}}})
+    typed_tabs = ((PLAN, PLAN_HEAD, PLAN_END), (DUE, DUE_HEAD, DUE_END))  # typed lines with automatic columns, A to J
+    for name, head, end in typed_tabs:
+        for kind in ('FORMAT', 'DATA_VALIDATION'):
+            requests.append({'copyPaste': {'source': area(name, head, head + 1, 0, 10), 'pasteType': 'PASTE_' + kind,
+                                           'destination': area(name, head + 1, end, 0, 10)}})
+        requests.append({'setBasicFilter': {'filter': {'range': area(name, head - 1, end, 0, 10)}}})
+    requests.append({'setDataValidation': {'range': area(PLAN, PLAN_HEAD, PLAN_END, 4, 5), 'rule': {'condition': {'type': 'BOOLEAN'}}}})  # Done
     for name, columns in ((PEOPLE, 10), *((name, 8) for name in ACCOUNTS)):
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, columns), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, columns)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
-    fixed = {HOME, 'Entries', PLAN, PEOPLE, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
+    fixed = {HOME, 'Entries', PLAN, PEOPLE, DUE, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
-              area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10),
+              area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10), area(DUE, 0, DUE_HEAD), area(DUE, DUE_HEAD, None, 5, 10),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 21), (22, 23))),
               *(area(name) for name in (PEOPLE, *ACCOUNTS, 'Help', 'Workings', 'Lists'))]
@@ -1238,6 +1348,9 @@ def home(sheets):
         'textFormat': {'fontFamily': 'Calibri', 'fontSize': 12, 'foregroundColor': rgb('1F2933')}, 'verticalAlignment': 'MIDDLE', 'wrapStrategy': 'WRAP'}}}})
     join(2, 2, 2, 8), join(3, 3, 2, 8)
     values[2, 2], values[3, 2] = 'Tally', f"='{INFO}'!A2"
+    join(4, 4, 2, 8)
+    values[4, 2] = f"=IF(N('{DUE}'!$B$3)>0,\"Overdue from clients: \"&TEXT('{DUE}'!$B$3,\"{MONEY}\"),\"\")"
+    look(area(4, 4, 2, 8), bold=True)
     look(area(2, 2, 2, 8), fontSize=24, bold=True), look(area(3, 3, 2, 8), fill='F4F6F7')
     for c, label, source, colour in ((2, 'Current account (bank)', 'A', 'E3EEF6'), (4, 'Savings', 'B', 'E5F1E6'), (6, 'Cash', 'C', 'F8EEDC')):
         values[5, c], values[6, c] = label, f"='{INFO}'!{source}5"
@@ -1267,11 +1380,11 @@ def home(sheets):
     for c, pixels in enumerate((24, 240, 20, 240, 20, 240, 20, 160, 24)):
         size('COLUMNS', c, c + 1, pixels)
     size('ROWS', 0, last, 34)
-    for r, pixels in {1: 12, 2: 48, 3: 44, 4: 12, 5: 34, 6: 60, 7: 10, 8: 24, 9: 30, 10: 20, 11: 66, 12: 66, 13: 42, 14: 42, 15: 42, 16: 20}.items():
+    for r, pixels in {1: 12, 2: 48, 3: 44, 4: 26, 5: 34, 6: 60, 7: 10, 8: 24, 9: 30, 10: 20, 11: 66, 12: 66, 13: 42, 14: 42, 15: 42, 16: 42, 17: 20}.items():
         size('ROWS', r - 1, r, pixels)
     size('ROWS', first - 1, last, 40)  # a client's name can take two lines
 
-    for where, formula in ((area(3, 3, 2, 8), '=LEFT($B$3,5)<>"Every"'), (area(first, last, 4, 6), f'=AND(ISNUMBER(D{first}),D{first}<0)'),
+    for where, formula in ((area(3, 3, 2, 8), '=LEFT($B$3,5)<>"Every"'), (area(4, 4, 2, 8), '=$B$4<>""'), (area(first, last, 4, 6), f'=AND(ISNUMBER(D{first}),D{first}<0)'),
                            (area(first, last, 8, 8), f'=ISNUMBER(H{first})'),
                            (area(6, 6, 2, 6), '=AND(ISNUMBER(B6),B6<0)'), (area(9, 9, 2, 6), '=AND(ISNUMBER(B9),B9<0)')):
         requests.append({'addConditionalFormatRule': {'index': 0, 'rule': {'ranges': [where], 'booleanRule': {

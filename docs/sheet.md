@@ -4,7 +4,8 @@ A Google Sheet that keeps the accounts with formulas: no app, nothing to host, n
 A small script puts buttons on the Home tab that add a payment, make a new client's tab and open a tab. The formulas work without it.
 The buttons are for a computer: they do not work in the Sheets phone app, and only someone signed in to Google can use them.
 The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
-sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) design adds to it. The sheet itself is never committed here.
+sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) design and
+[payments due](superpowers/specs/2026-12-31-due-site-bank-design.md) add to it. The sheet itself is never committed here.
 
 ## Make a new master
 
@@ -17,7 +18,7 @@ sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) d
    with `sheet/images.gs`, and save. A copy of the sheet keeps the script; a new upload does not.
    Then add the first tab, Home: `python sheet/build.py home ids.json` prints its changes, sent the same way as step 3. It needs
    only the ids from step 3, so it also works on a sheet already in use, if that sheet already has the new columns (Paid to,
-   the Job plan and People tabs, and the three job figures in Project Information). An older sheet needs its columns moved
+   the Job plan, People and Due tabs, and the three job figures and Phone in Project Information). An older sheet needs its columns moved
    first; nothing here does that. Before replacing the script on a sheet in use, finish any Add payment that did not finish
    saving: open the box and press Save. If the sheet has a Home tab, list it in `ids.json`
    too: it is replaced (finish any save that is waiting on it first; what is typed in its boxes is lost), and no other tab's
@@ -37,8 +38,10 @@ sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) d
 
 `python sheet/cases.py cases.json` makes up rows and works out the answers in Python, without the sheet's formulas.
 `python sheet/build.py test.xlsx cases.json 0` builds a test copy with those rows and a Test tab. Upload it: "Differences" at
-the top of the Test tab must be 0. After any change to `sheet/`, do this for all seven cases: 0 (one example of each pattern),
-1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries), 4 (10,505 rows and 990 plan lines), 5 (Part and Material amount) and 6 (Job plan). Case 4 needs a few seconds to
+the top of the Test tab must be 0. Due dates are counted from the day `cases.py` runs, so build and upload the same day, and
+set the copy's time zone to India (File > Settings), or a line due around today reads differently.
+After any change to `sheet/`, do this for all eight cases: 0 (one example of each pattern),
+1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries), 4 (10,505 rows and 990 plan lines), 5 (Part and Material amount), 6 (Job plan) and 7 (Payments due). Case 4 needs a few seconds to
 calculate after the upload; read it again if it shows differences at first.
 
 `node sheet/check.mjs` runs the script's saving and new-client code against a stand-in for Google Sheets.
@@ -58,7 +61,10 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
   category, and goes to one line of the same client and trade: the line with the same Paid to; else the line with a blank
   Paid to; else, if the payment has no Paid to and there is only one line, that line. Otherwise it is listed on People as not
   in the plan, and still counts in the job's cost. Names compare without regard to capitals and extra spaces.
-- Adding or deleting rows is safe in Job plan and Project Information.
+- Adding or deleting rows is safe in Job plan, Due and Project Information.
+- The Due tab has one line per expected client payment. What the client has paid for a purpose, less refunds, fills that
+  purpose's lines by due date and then line order; a line with no date comes last. Money beyond all lines is not shown there.
+  The WhatsApp link only opens with the words filled in; the sheet sends nothing. A line in Due changes no balance.
 - A row typed in Entries for a client also shows on the client's tab in "Labour and execution from Entries" or "Material
   from Entries". Part (column J) decides which; blank follows the category's group. Both divides it: Material amount (column
   K) goes to the material list and the rest to the labour list. The accounts count the payment once.
