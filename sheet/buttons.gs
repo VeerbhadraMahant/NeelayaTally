@@ -10,6 +10,7 @@
 const INFO = 'Project Information', TEMPLATE = 'Client template', HOME = 'Home', ENTRIES = 'Entries', HEAD = 8;
 const TYPED = [0, 1, 2, 3, 4, 7, 10, 18]; // the columns people fill in: number, name, status, tab, three quotes, notes
 const ACCOUNTS = ['Current', 'Savings', 'Cash'];
+const PARTS = ['Labour and execution', 'Material', 'Both']; // as in build.py
 // the note of the last save is kept per person, so that someone else's save cannot replace it
 const MARK = 'Tally button'; // the start of a button's description, so that set up removes only its own
 
@@ -99,16 +100,21 @@ const PAYMENT_HTML = `<form id="form">
 <label>Category (your own word is fine)<input id="category" list="categories" autocomplete="off"><datalist id="categories"></datalist></label>
 <label>To account (only to move money)<select id="into"><option value="">None</option></select></label>
 <label>Charged to client (only if different)<input id="charged" inputmode="decimal" autocomplete="off"></label>
+<label>Part (blank follows the category)<select id="part" disabled><option value="">By category</option></select></label>
+<label>Material amount (only for Both)<input id="material" inputmode="decimal" autocomplete="off" disabled></label>
 <div class="wide"><button id="save" disabled>Save</button></div>
 </form><p id="say" role="status">Loading...</p>`;
 
 const PAYMENT_JS = `
-const FIELDS = ['date', 'amount', 'account', 'what', 'client', 'category', 'into', 'charged'];
+const FIELDS = ['date', 'amount', 'account', 'what', 'client', 'category', 'into', 'charged', 'part', 'material'];
 let id, today, busy = false;
 const fresh = () => Date.now() + '-' + Math.random();
 const way = () => (document.querySelector('[name=way]:checked') || {}).value || '';
+function off(field, when) { $(field).disabled = when; if (when) $(field).value = ''; }
 function outOnly() {
-  ['into', 'charged'].forEach(f => { $(f).disabled = way() === 'Money in'; if ($(f).disabled) $(f).value = ''; });
+  off('into', way() === 'Money in'); off('charged', way() === 'Money in');
+  off('part', !$('client').value || !!$('into').value);
+  off('material', $('part').value !== 'Both');
 }
 function failed(message) {
   busy = false; $('save').disabled = false;
@@ -132,14 +138,15 @@ call('paymentChoices', null, data => {
   today = data.today;
   options($('account'), data.accounts); options($('into'), data.accounts); options($('client'), data.clients);
   data.categories.forEach(c => $('categories').appendChild(new Option(c, c)));
+  options($('part'), data.parts);
   const last = data.unfinished;
   id = last ? last.id : fresh();
   $('date').value = today;
   if (last) {
-    FIELDS.forEach(f => $(f).value = last[f]);
+    FIELDS.forEach(f => $(f).value = last[f] || ''); // again: the lists were not all open the first time
     document.querySelectorAll('[name=way]').forEach(r => r.checked = r.value === last.way);
-    outOnly();
   }
+  outOnly();
   $('save').disabled = false;
   say(last ? 'The last save did not finish. It is filled in here again: press Save. It will not be written twice.' : '', !last);
 }, message => say('Could not open the form: ' + message + ' Close this box and try again.'));
@@ -187,7 +194,7 @@ function dialog(title, html, script, height) {
   const page = HtmlService.createHtmlOutput(STYLE + html + '<script>' + COMMON + script + '</script>').setWidth(480).setHeight(height);
   SpreadsheetApp.getUi().showModalDialog(page, title);
 }
-function showAddPayment() { dialog('Add payment', PAYMENT_HTML, PAYMENT_JS, 470); }
+function showAddPayment() { dialog('Add payment', PAYMENT_HTML, PAYMENT_JS, 540); }
 function showNewClient() { dialog('New client', CLIENT_HTML, CLIENT_JS, 190); }
 function showOpenClient() { dialog('Open client', OPEN_HTML, OPEN_JS, 420); }
 
@@ -205,7 +212,7 @@ function paymentChoices() {
   const last = JSON.parse(PropertiesService.getUserProperties().getProperty('payment') || 'null');
   return {
     today: Utilities.formatDate(new Date(), book.getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
-    accounts: ACCOUNTS, clients: choices(entries, 'C'), categories: choices(entries, 'D'),
+    accounts: ACCOUNTS, clients: choices(entries, 'C'), categories: choices(entries, 'D'), parts: PARTS,
     unfinished: last && !last.done ? last.form : null,
   };
 }
@@ -232,9 +239,13 @@ function savePayment(form) {
   if (into !== '' && !ACCOUNTS.includes(into)) return no('Choose To account from the list.');
   if (into !== '' && !out) return no('To account is only for Money out.');
   if (client !== '' && !choices(entries, 'C').includes(client)) return no('Choose the client from the list.');
-  const row = [date, word(form.what), client, word(form.category), out ? '' : sum, out ? sum : '', account, into, charged];
+  const part = word(form.part), material = amount(form.material);
+  if (part !== '' && (!PARTS.includes(part) || client === '' || into !== '')) return no('Part is only for a client\'s payment.');
+  if (part === 'Both' && !(material > 0 && material < (charged === '' ? sum : charged))) return no('For Both, type a Material amount below the total.');
+  if (part !== 'Both' && material !== '') return no('Material amount is only for Both.');
+  const row = [date, word(form.what), client, word(form.category), out ? '' : sum, out ? sum : '', account, into, charged, part, material];
 
-  const used = entries.getRange(1, 1, entries.getMaxRows(), 9).getValues();
+  const used = entries.getRange(1, 1, entries.getMaxRows(), row.length).getValues();
   const props = PropertiesService.getUserProperties();
   const last = JSON.parse(props.getProperty('payment') || 'null');
   const key = r => JSON.stringify(r.map(String));
@@ -251,14 +262,14 @@ function savePayment(form) {
     if (n > used.length) return no('Entries is full. Add rows at the bottom of it first.');
     props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: false, form: form, key: key(row) })); // before the write
     // the apostrophe keeps text as text: never a formula, a date or a number
-    entries.getRange(n, 1, 1, 9).setValues([row.map(v => (typeof v === 'string' && v !== '' ? "'" + v : v))]);
+    entries.getRange(n, 1, 1, row.length).setValues([row.map(v => (typeof v === 'string' && v !== '' ? "'" + v : v))]);
     SpreadsheetApp.flush();
   }
   props.setProperty('payment', JSON.stringify({ id: form.id, row: n, done: true, key: key(row) }));
 
   let check = 'OK';
   try {
-    check = String(entries.getRange(n, 10).getValue());
+    check = String(entries.getRange(n, row.length + 1).getValue()); // the Check column
   } catch (error) {
     console.warn(error); // the row is saved; only reading its Check failed
   }

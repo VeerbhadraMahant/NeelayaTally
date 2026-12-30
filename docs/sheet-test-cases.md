@@ -114,3 +114,17 @@ rest are the balances at the top of Home. "Today" is the day of the test.
 | H16 | Press Open client, type part of a name, choose it | The list narrows; the client's tab opens and the box closes |
 | H17 | Project Information: press New client, `Test Client PI` | Its tab opens, and Home lists it with a link |
 | H18 | New client `Test Client Two`, click Create twice quickly | Exactly one new tab |
+
+## I. Entries rows in the labour and material lists
+
+Start: a client with a tab, and nothing typed for it yet. All rows are Money out from Current for that client, typed in Entries.
+
+| Step | Do | Expect |
+|---|---|---|
+| I1 | 1000, Carpenter, Part blank | On the client's tab: a row under "Labour and execution from Entries" and under all rows. Nothing under Material. Spent on labour 1,000.00 |
+| I2 | 2000, Plywood, Part blank | A row under "Material from Entries". Spent on material 2,000.00 |
+| I3 | 500, category `Glass work`, Part Material | Under Material from Entries, although the word is not in Categories |
+| I4 | 5000, Carpenter, Part Both, Material amount 2000 | Labour from Entries shows 3,000.00, Material from Entries 2,000.00, all rows 5,000.00. Current fell by 5,000 once |
+| I5 | 700, Carpenter, Part Both, no Material amount | Orange "OK. For Both, type a Material amount below the total..." and all 700 under Labour |
+| I6 | Add payment: choose a client, Part Both, Material amount 100, amount 300 | Saved. 200 under Labour, 100 under Material |
+| I7 | Add payment with no client | Part is grey and empty |

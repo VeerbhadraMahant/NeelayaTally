@@ -51,9 +51,9 @@ function Sheet(name, rows, cols) {
 }
 
 const list = items => ({ getCriteriaValues: () => [{ getValues: () => items.map(v => [v]) }] });
-const entries = Sheet('Entries', 8, 10);
+const entries = Sheet('Entries', 8, 12);
 entries.data[0].splice(0, 3, 'Date', 'Description', 'Client');
-entries.data.forEach(r => { r[9] = 'OK'; }); // the Check formula
+entries.data.forEach(r => { r[11] = 'OK'; }); // the Check formula
 entries.rules['2,3'] = list(['P01 Sample', '']);
 entries.rules['2,4'] = list(['Plywood']);
 const info = Sheet('Project Information', 14, 21);
@@ -86,7 +86,7 @@ const names = ['savePayment', 'paymentChoices', 'createClient', 'clientTabs', 'o
 const run = new Function(...Object.keys(google), read('images.gs') + read('buttons.gs') + `\nreturn { ${names} };`)(...Object.values(google));
 
 const form = (more = {}) => ({ id: 'a', date: '2026-12-05', way: 'Money in', amount: '30,000', account: 'Current', what: 'Advance', client: 'P01 Sample', category: 'Design fee', into: '', charged: '', ...more });
-const filled = () => entries.data.filter(r => r.slice(0, 9).some(v => v !== '')).length - 1;
+const filled = () => entries.data.filter(r => r.slice(0, 11).some(v => v !== '')).length - 1;
 
 // save, and the same press again
 assert.equal(run.savePayment(form()).message, 'Saved in Entries row 2.');
@@ -113,7 +113,7 @@ assert.equal(run.paymentChoices().unfinished, null);
 store.set('payment', JSON.stringify({ id: 'e', row: 5, done: false, form: form({ id: 'e' }) }));
 run.savePayment(form({ id: 'e' }));
 assert.equal(filled(), 4);
-entries.data[5][9] = 'Choose two different accounts.';
+entries.data[5][11] = 'Choose two different accounts.';
 const look = run.savePayment(form({ id: 'f', way: 'Money out', account: 'Cash', into: 'Cash' }));
 assert.deepEqual([look.saved, look.ok, look.message], [true, false, 'Entries row 6 needs a look: Choose two different accounts.']);
 
@@ -121,15 +121,23 @@ assert.deepEqual([look.saved, look.ok, look.message], [true, false, 'Entries row
 for (const [typed, number] of [['1,50,000', 150000], ['1,500,000.50', 1500000.5]]) {
   const answer = run.savePayment(form({ id: typed, amount: typed }));
   assert.equal(entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1][4], number);
-  entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1].fill('', 0, 9);
+  entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1].fill('', 0, 11);
 }
 // bad input writes nothing
 for (const bad of [{ date: '' }, { date: '2026-02-31' }, { way: '' }, { amount: '' }, { amount: 'abc' }, { amount: '-5' }, { amount: '0' }, { amount: '1,5' }, { amount: '12,50' }, { date: '0026-12-05' },
-  { account: 'Other' }, { into: 'Savings' }, { into: 'x', way: 'Money out' }, { charged: 'x' }, { client: '=1+1' }]) {
+  { account: 'Other' }, { into: 'Savings' }, { into: 'x', way: 'Money out' }, { charged: 'x' }, { client: '=1+1' },
+  { part: 'Other' }, { part: 'Material', client: '' }, { part: 'Material', way: 'Money out', into: 'Savings' }, { material: '5' },
+  { part: 'Material', material: '5' }, { part: 'Both' }, { part: 'Both', material: 'x' }, { part: 'Both', material: '30,000' },
+  { part: 'Both', material: '600', way: 'Money out', charged: '500' }]) {
   const answer = run.savePayment(form({ id: 'z', ...bad }));
   assert.ok(!answer.saved && answer.message.startsWith('Not saved.'), JSON.stringify(bad));
 }
 assert.equal(filled(), 5);
+// Part and Material amount go in the two columns before Check
+const split = run.savePayment(form({ id: 'p', part: 'Both', material: '12,000' }));
+assert.equal(split.saved, true);
+assert.deepEqual(entries.data[Number(/row (\d+)/.exec(split.message)[1]) - 1].slice(9, 11), ['Both', 12000]);
+entries.data[Number(/row (\d+)/.exec(split.message)[1]) - 1].fill('', 0, 11);
 run.savePayment(form({ id: 'g' }));
 run.savePayment(form({ id: 'h' }));
 assert.match(run.savePayment(form({ id: 'i' })).message, /Entries is full/);

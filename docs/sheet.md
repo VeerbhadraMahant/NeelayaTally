@@ -51,6 +51,10 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
 - A long formula sits in the heading row of its column, so deleting or sorting rows cannot remove it.
 - A tab is found by the name written in Project Information. A project is known by its number, so a client can be renamed.
 
+- A row typed in Entries for a client also shows on the client's tab in "Labour and execution from Entries" or "Material
+  from Entries". Part (column J) decides which; blank follows the category's group. Both divides it: Material amount (column
+  K) goes to the material list and the rest to the labour list. The accounts count the payment once.
+
 ## What an upload changes
 
 - Ranges with an open end, such as `A2:A`, become errors. Use `A:A` or a fixed end.
