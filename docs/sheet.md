@@ -34,8 +34,8 @@ sheet designs. The sheet itself is never committed here.
 
 `python sheet/cases.py cases.json` makes up rows and works out the answers in Python, without the sheet's formulas.
 `python sheet/build.py test.xlsx cases.json 0` builds a test copy with those rows and a Test tab. Upload it: "Differences" at
-the top of the Test tab must be 0. After any change to `sheet/`, do this for all five cases: 0 (one example of each pattern),
-1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries) and 4 (10,505 rows). Case 4 needs a few seconds to
+the top of the Test tab must be 0. After any change to `sheet/`, do this for all six cases: 0 (one example of each pattern),
+1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries), 4 (10,505 rows) and 5 (Part and Material amount). Case 4 needs a few seconds to
 calculate after the upload; read it again if it shows differences at first.
 
 `node sheet/check.mjs` runs the script's saving and new-client code against a stand-in for Google Sheets.

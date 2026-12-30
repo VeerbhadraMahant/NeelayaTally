@@ -128,3 +128,14 @@ Start: a client with a tab, and nothing typed for it yet. All rows are Money out
 | I5 | 700, Carpenter, Part Both, no Material amount | Orange "OK. For Both, type a Material amount below the total..." and all 700 under Labour |
 | I6 | Add payment: choose a client, Part Both, Material amount 100, amount 300 | Saved. 200 under Labour, 100 under Material |
 | I7 | Add payment with no client | Part is grey and empty |
+| I8 | 800, Plywood, Part Both, Material amount 800 | Orange, as I5: the amount must be below the total. All 800 under Labour |
+| I9 | 600, Carpenter, Part blank, Material amount 100 | Orange "OK. Material amount is used only when Part is Both." All 600 under Labour |
+| I10 | Money in 20000, Project payment, into Current | Only under all rows, not under Labour or Material |
+| I11 | 450, Office, no client, Part Material | OK. Nothing changes on the client's tab |
+| I12 | Money out 800, Charged to client 1000, Carpenter, Part Both, Material amount 400 | Labour 600, Material 400. Current fell by 800 |
+| I13 | New client button, then type 100, Carpenter for them in Entries | The new tab has the three from-Entries headings. 100 shows under Labour |
+| I14 | 1500 from Current to Savings for the client, Fee or margin taken, Part Material | Not under Labour or Material. Under all rows. Fee taken 1,500.00 |
+| I15 | In Entries, type `Labor` in the Part column | The sheet refuses the word or marks it. Only the three choices count |
+
+After I1 to I12 and I14, the client's tab reads: Spent on labour 6,900.00, Spent on material 5,000.00, Money left 6,600.00,
+Margin so far 200.00, Fee taken 1,500.00, with 7 rows under Labour, 5 under Material and 11 under all rows.

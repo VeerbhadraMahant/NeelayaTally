@@ -856,7 +856,10 @@ def test_tab(ws, case):
         for what, f in dict(quoted='D9', received='E9', toCome='F9', left='H6', margin='H7', fee='H8', instalments=f'SUM({t}N6:N13)',
                             work=f'SUM({t}F{HEAD}:F{END})', material=f'SUM({t}P{HEAD}:P{END})',
                             linked=f'COUNT({t}AM{HEAD}:AM{END})', linkedBalances=f'SUM({t}AR{HEAD}:AR{END})',
-                            linkedPaid=f'COUNT({t}AT{HEAD + 1}:AT{END})').items():
+                            linkedPaid=f'COUNT({t}AT{HEAD + 1}:AT{END})', labourSpent='H9', materialSpent='H10',
+                            labourLinked=f'COUNT({t}U{HEAD}:U{END})', labourBalances=f'SUM({t}Z{HEAD}:Z{END})',
+                            labourPaid=f'COUNT({t}AB{HEAD + 1}:AB{END})', materialLinked=f'COUNT({t}AD{HEAD}:AD{END})',
+                            materialBalances=f'SUM({t}AI{HEAD}:AI{END})', materialPaid=f'COUNT({t}AK{HEAD + 1}:AK{END})').items():
             check(f'{name} {what}', page[what], f if '(' in f else t + f)
         check(f'{name} message', 1, f'IF(LEFT({t}A2,{len(page["says"])})="{page["says"]}",1,0)', f'={t}A2')
     for acc, page in at['accounts'].items():
