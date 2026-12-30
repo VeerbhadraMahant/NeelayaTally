@@ -96,7 +96,7 @@ rest are the balances at the top of Home. "Today" is the day of the test.
 
 | Step | Do | Expect |
 |---|---|---|
-| H1 | Tally > Set up buttons, allow the script, run it again | Large Add payment, New client, Open client, Entries and Monthly buttons, smaller ones for the other tabs, each with a name on hover. No tick box anywhere. Running Set up buttons once more leaves one of each |
+| H1 | Tally > Set up buttons, allow the script, run it again | Large Add payment, New client, Open client, Entries and Monthly buttons, smaller ones for the other tabs, each with its name written on it. No tick box anywhere. Running Set up buttons once more leaves one of each |
 | H2 | Look at Home, press Entries, come back, press each other tab button | No gridlines. Every balance 0.00, "Every row is OK." Each button opens its tab |
 | H3 | Press New client, type `Test Client H`, Create | "Made the tab ..." and the tab is open behind the box. On Home the list shows Test Client H, underlined, Money left 0.00, Balance to come 0.00 |
 | H4 | New client `test client h` | It says the client already has a tab. No new tab |
