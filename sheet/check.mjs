@@ -51,11 +51,12 @@ function Sheet(name, rows, cols) {
 }
 
 const list = items => ({ getCriteriaValues: () => [{ getValues: () => items.map(v => [v]) }] });
-const entries = Sheet('Entries', 8, 12);
+const entries = Sheet('Entries', 8, 13);
 entries.data[0].splice(0, 3, 'Date', 'Description', 'Client');
-entries.data.forEach(r => { r[11] = 'OK'; }); // the Check formula
+entries.data.forEach(r => { r[12] = 'OK'; }); // the Check formula
 entries.rules['2,3'] = list(['P01 Sample', '']);
 entries.rules['2,4'] = list(['Plywood']);
+entries.rules['2,12'] = list(['Ram']);
 const info = Sheet('Project Information', 14, 24);
 info.data[7][23] = 'Tab id';
 info.data[2][0] = 'New Client'; // as the master has it, with a capital C
@@ -86,7 +87,7 @@ const names = ['savePayment', 'paymentChoices', 'createClient', 'clientTabs', 'o
 const run = new Function(...Object.keys(google), read('images.gs') + read('buttons.gs') + `\nreturn { ${names} };`)(...Object.values(google));
 
 const form = (more = {}) => ({ id: 'a', date: '2026-12-05', way: 'Money in', amount: '30,000', account: 'Current', what: 'Advance', client: 'P01 Sample', category: 'Design fee', into: '', charged: '', ...more });
-const filled = () => entries.data.filter(r => r.slice(0, 11).some(v => v !== '')).length - 1;
+const filled = () => entries.data.filter(r => r.slice(0, 12).some(v => v !== '')).length - 1;
 
 // save, and the same press again
 assert.equal(run.savePayment(form()).message, 'Saved in Entries row 2.');
@@ -113,7 +114,7 @@ assert.equal(run.paymentChoices().unfinished, null);
 store.set('payment', JSON.stringify({ id: 'e', row: 5, done: false, form: form({ id: 'e' }) }));
 run.savePayment(form({ id: 'e' }));
 assert.equal(filled(), 4);
-entries.data[5][11] = 'Choose two different accounts.';
+entries.data[5][12] = 'Choose two different accounts.';
 const look = run.savePayment(form({ id: 'f', way: 'Money out', account: 'Cash', into: 'Cash' }));
 assert.deepEqual([look.saved, look.ok, look.message], [true, false, 'Entries row 6 needs a look: Choose two different accounts.']);
 
@@ -121,7 +122,7 @@ assert.deepEqual([look.saved, look.ok, look.message], [true, false, 'Entries row
 for (const [typed, number] of [['1,50,000', 150000], ['1,500,000.50', 1500000.5]]) {
   const answer = run.savePayment(form({ id: typed, amount: typed }));
   assert.equal(entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1][4], number);
-  entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1].fill('', 0, 11);
+  entries.data[Number(/row (\d+)/.exec(answer.message)[1]) - 1].fill('', 0, 12);
 }
 // bad input writes nothing
 for (const bad of [{ date: '' }, { date: '2026-02-31' }, { way: '' }, { amount: '' }, { amount: 'abc' }, { amount: '-5' }, { amount: '0' }, { amount: '1,5' }, { amount: '12,50' }, { date: '0026-12-05' },
@@ -137,7 +138,12 @@ assert.equal(filled(), 5);
 const split = run.savePayment(form({ id: 'p', part: 'Both', material: '12,000' }));
 assert.equal(split.saved, true);
 assert.deepEqual(entries.data[Number(/row (\d+)/.exec(split.message)[1]) - 1].slice(9, 11), ['Both', 12000]);
-entries.data[Number(/row (\d+)/.exec(split.message)[1]) - 1].fill('', 0, 11);
+entries.data[Number(/row (\d+)/.exec(split.message)[1]) - 1].fill('', 0, 12);
+// Paid to is offered from the list in Entries, goes in the column before Check, and any word is fine and stays text
+assert.deepEqual(run.paymentChoices().names, ['Ram']);
+const paid = run.savePayment(form({ id: 'q', payee: '=Ram' }));
+assert.equal(entries.data[Number(/row (\d+)/.exec(paid.message)[1]) - 1][11], '=Ram');
+entries.data[Number(/row (\d+)/.exec(paid.message)[1]) - 1].fill('', 0, 12);
 run.savePayment(form({ id: 'g' }));
 run.savePayment(form({ id: 'h' }));
 assert.match(run.savePayment(form({ id: 'i' })).message, /Entries is full/);
@@ -186,6 +192,7 @@ run.setupButtons();
 run.setupButtons();
 const home = book.getSheetByName('Home');
 assert.equal(home.images.length, run.IMAGES.length);
+assert.ok(['goJobPlan', 'goPeople'].every(f => run.IMAGES.some(i => i.run === f)));
 assert.ok(home.images.every(i => i.title && i.script));
 assert.equal(info.images.length, 1);
 assert.equal(info.data[2][0], '');

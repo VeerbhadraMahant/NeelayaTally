@@ -55,6 +55,8 @@ function go(name) {
 function goHome() { go(HOME); }
 function goEntries() { go(ENTRIES); }
 function goMonthly() { go('Monthly'); }
+function goJobPlan() { go('Job plan'); }
+function goPeople() { go('People'); }
 function goCurrent() { go('Current'); }
 function goSavings() { go('Savings'); }
 function goCash() { go('Cash'); }
@@ -96,6 +98,7 @@ const PAYMENT_HTML = `<form id="form">
 <label>Amount<input id="amount" inputmode="decimal" autocomplete="off"></label>
 <label>Account<select id="account"><option value="">Choose</option></select></label>
 <label class="wide">Description<input id="what" autocomplete="off"></label>
+<label class="wide">Paid to (optional)<input id="payee" list="names" autocomplete="off"><datalist id="names"></datalist></label>
 <label>Client<select id="client"><option value="">None (office or personal)</option></select></label>
 <label>Category (your own word is fine)<input id="category" list="categories" autocomplete="off"><datalist id="categories"></datalist></label>
 <label>To account (only to move money)<select id="into"><option value="">None</option></select></label>
@@ -106,7 +109,7 @@ const PAYMENT_HTML = `<form id="form">
 </form><p id="say" role="status">Loading...</p>`;
 
 const PAYMENT_JS = `
-const FIELDS = ['date', 'amount', 'account', 'what', 'client', 'category', 'into', 'charged', 'part', 'material'];
+const FIELDS = ['date', 'amount', 'account', 'what', 'client', 'category', 'into', 'charged', 'part', 'material', 'payee'];
 let id, today, busy = false;
 const fresh = () => Date.now() + '-' + Math.random();
 const way = () => (document.querySelector('[name=way]:checked') || {}).value || '';
@@ -138,6 +141,7 @@ call('paymentChoices', null, data => {
   today = data.today;
   options($('account'), data.accounts); options($('into'), data.accounts); options($('client'), data.clients);
   data.categories.forEach(c => $('categories').appendChild(new Option(c, c)));
+  data.names.forEach(n => $('names').appendChild(new Option(n, n)));
   options($('part'), data.parts);
   const last = data.unfinished;
   id = last ? last.id : fresh();
@@ -194,7 +198,7 @@ function dialog(title, html, script, height) {
   const page = HtmlService.createHtmlOutput(STYLE + html + '<script>' + COMMON + script + '</script>').setWidth(480).setHeight(height);
   SpreadsheetApp.getUi().showModalDialog(page, title);
 }
-function showAddPayment() { dialog('Add payment', PAYMENT_HTML, PAYMENT_JS, 540); }
+function showAddPayment() { dialog('Add payment', PAYMENT_HTML, PAYMENT_JS, 610); }
 function showNewClient() { dialog('New client', CLIENT_HTML, CLIENT_JS, 190); }
 function showOpenClient() { dialog('Open client', OPEN_HTML, OPEN_JS, 420); }
 
@@ -212,7 +216,7 @@ function paymentChoices() {
   const last = JSON.parse(PropertiesService.getUserProperties().getProperty('payment') || 'null');
   return {
     today: Utilities.formatDate(new Date(), book.getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
-    accounts: ACCOUNTS, clients: choices(entries, 'C'), categories: choices(entries, 'D'), parts: PARTS,
+    accounts: ACCOUNTS, clients: choices(entries, 'C'), categories: choices(entries, 'D'), parts: PARTS, names: choices(entries, 'L'),
     unfinished: last && !last.done ? last.form : null,
   };
 }
@@ -243,7 +247,7 @@ function savePayment(form) {
   if (part !== '' && (!PARTS.includes(part) || client === '' || into !== '')) return no('Part is only for a client\'s payment.');
   if (part === 'Both' && !(material > 0 && material < (charged === '' ? sum : charged))) return no('For Both, type a Material amount below the total.');
   if (part !== 'Both' && material !== '') return no('Material amount is only for Both.');
-  const row = [date, word(form.what), client, word(form.category), out ? '' : sum, out ? sum : '', account, into, charged, part, material];
+  const row = [date, word(form.what), client, word(form.category), out ? '' : sum, out ? sum : '', account, into, charged, part, material, word(form.payee)];
 
   const used = entries.getRange(1, 1, entries.getMaxRows(), row.length).getValues();
   const props = PropertiesService.getUserProperties();

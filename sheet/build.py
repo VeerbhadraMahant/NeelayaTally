@@ -68,7 +68,8 @@ BUTTONS = [
     ('goCurrent', 'Current account', 2, 13, 240, 34, 'small'), ('goSavings', 'Savings account', 4, 13, 240, 34, 'small'),
     ('goCash', 'Cash account', 6, 13, 240, 34, 'small'),
     ('goProjects', INFO, 2, 14, 240, 34, 'small'), ('goRealBalance', 'Real balance', 4, 14, 240, 34, 'small'),
-    ('goCategories', 'Categories', 6, 14, 240, 34, 'small'), ('goHelp', 'Help', 2, 15, 240, 34, 'small')]
+    ('goCategories', 'Categories', 6, 14, 240, 34, 'small'), ('goHelp', 'Help', 2, 15, 240, 34, 'small'),
+    ('goJobPlan', 'Job plan', 4, 15, 240, 34, 'small'), ('goPeople', 'People', 6, 15, 240, 34, 'small')]
 LOOKS = {'main': ('1F5F68', 'FFFFFF', 19), 'next': ('D7E9EA', '143C42', 19), 'small': ('ECEFF1', '24333D', 14)}  # fill, words, size
 HEAD, INFO_HEAD, END = 15, 8, 1000  # the heading row of a client tab's lists, of Project Information, and the last row of both
 
