@@ -54,6 +54,9 @@ TEMPLATE = 'Client template'
 HOME, HOME_ID, TAB_ID = 'Home', 1700000001, 'U'  # TAB_ID: a hidden column of Project Information that buttons.gs fills
 HOME_CLIENTS = 100  # projects listed on Home
 HOME_HEAD = 17  # the heading row of that list
+PLAN = 'Job plan'
+PLAN_HEAD, PLAN_END = 5, 1005  # its heading row and last row: 1,000 lines
+PLANNED = ['Client', 'Trade', 'Paid to', 'Plan', 'Done', 'Notes']  # the typed columns, A to F
 # the buttons on Home: the function in buttons.gs, its words, column and row on Home, width, height, look
 BUTTONS = [
     ('showAddPayment', 'Add payment', 2, 11, 240, 56, 'main'), ('showNewClient', 'New client', 4, 11, 240, 56, 'main'),
@@ -165,7 +168,7 @@ def build(case=None):
     for row in case['projects'] if case else ():
         if row.get('Tab name') in case['tabs']:
             clients.setdefault(row['Tab name'], row['Project No'])
-    names = ['Entries', *clients, TEMPLATE, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
+    names = ['Entries', *clients, TEMPLATE, PLAN, *ACCOUNTS, INFO, 'Categories', 'Real balance', 'Monthly', 'Help', 'Workings', 'Lists']
     tabs = {name: wb.create_sheet(name) for name in names}
     del wb['Sheet']
 
@@ -229,8 +232,8 @@ def build(case=None):
 
     # every row typed in the client tabs. LIST without Balance, and the Check beside it
     cols = ['Tab party', 'Tab side', 'Tab date', 'Tab description', 'Tab category', 'Tab credit', 'Tab debit', 'Tab paid', 'Tab actual', 'Tab payee', 'Tab check']
-    part = lambda side, first: or_blank('FILTER({IF(ROW(area)>0,who),IF(ROW(area)>0,"%s"),%s},LEN(TRIM(%s))>0)' % (
-        side, ','.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8, 9)),
+    part = lambda where, first: or_blank('FILTER({IF(ROW(area)>0,who),IF(ROW(area)>0,"%s"),%s},LEN(TRIM(%s))>0)' % (
+        where, ','.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8, 9)),
         '&'.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8))), len(cols))
     listed = f'IFERROR(FILTER({w("Party tab")},{w("Party tab")}<>"",ROW({w("Party tab")})>1),"")'
     typed_lists = f'A{HEAD + 1}:{in_list(1, "Check")}'
@@ -279,7 +282,7 @@ def build(case=None):
             last='"OK"') + '))']) + '))'
 
     # ---- the ledger: every good row, wherever it was typed. Credit and Debit are the client's, Moved is what left From and reached To
-    cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material', 'Payee']
+    cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material', 'Payee', 'Raw cost']
     income, spend, charged = number(e('E')), number(e('F')), number(e('I'))
     client = key(e('C'))
     # Side: the list of the client's tab the row is in, L, M or B for both. In Entries, Part decides it, or else the category's group
@@ -292,7 +295,7 @@ def build(case=None):
         e('A'), f'{e("B")}&""', client,
         counts_as(text(e('D')), group(text(e('D'))), f'{e("E")}<>""', f'{client}<>""', text(e('H'))), f'IF({client}="",0,{income})', f'IF({client}="",0,IF({e("I")}="",{spend},{charged}))',
         f'IF({e("F")}="","",{text(e("G"))})', f'IF({e("F")}="",{text(e("G"))},{text(e("H"))})', f'{income}+{spend}',
-        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K')), text(e('L'))])
+        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K')), text(e('L')), f'{spend}-{income}'])
     credit, debit, real, choice = number(w('Tab credit')), number(w('Tab debit')), number(w('Tab actual')), text(w('Tab paid'))
     in_tabs = ','.join([
         w('Tab date'), f'{w("Tab description")}&""', w('Tab party'),
@@ -301,7 +304,8 @@ def build(case=None):
         f'IF({w("Tab debit")}="","",{paid(choice, "B")}&"")', f'IF({w("Tab debit")}="",{paid(choice, "B")}&"",{paid(choice, "C")}&"")',
         f'IF({paid(choice, "B")}="",0,IF({w("Tab actual")}="",{credit}+{debit},{real}))',
         f'IF({w("Tab actual")}="",0,{debit}-{real})', f'IF(ROW({w("Tab date")})>0,"Client tab")',
-        w('Tab side'), f'IF(ROW({w("Tab date")})>0,0)', text(w('Tab payee'))])
+        w('Tab side'), f'IF(ROW({w("Tab date")})>0,0)', text(w('Tab payee')),
+        f'IF({w("Tab actual")}="",{debit},{real})-{credit}'])
     block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{{entries}}},LEFT({e("M")},2)="OK")', len(cols)) + ','
           + or_blank(f'FILTER({{{in_tabs}}},LEFT({w("Tab check")},2)="OK")', len(cols)) + '))')
     per_row = lambda name, value: block([name], column(name, f'IF({w("Date")}="",,{value})', w('Date')))
@@ -323,6 +327,35 @@ def build(case=None):
     per_row('Material charge', f'IF({costs},IF({w("Side")}="M",{charge},IF({w("Side")}="B",SIGN({charge})*{w("Material")},0)),0)')
     per_row('Labour charge', f'IF(({costs})*(({w("Side")}="L")+({w("Side")}="B")),{charge}-{w("Material charge")},0)')
     per_row('Kind', f'IF({w("Who")}<>"","Projects",IF(({w("Group")}="Personal")+({w("Group")}="{UNSORTED}"),{w("Group")},"Company"))')
+    # the job plan. Raw cost is what was paid (not charged) less what came back, whatever the account
+    per_row('Paid out', f'IF({costs},{w("Raw cost")},0)')
+    per_row('Cost', f'IF({w("Who")}<>"",{w("Paid out")},0)')
+
+    # beside each line of the Job plan, as the projects are beside Project Information. XMATCH ignores capitals and reads no patterns
+    pl = lambda c: f"'{PLAN}'!${c}${PLAN_HEAD}:${c}${PLAN_END}"
+    aligned = lambda name: f'Workings!${W[name]}$1:${W[name]}${PLAN_END - PLAN_HEAD + 1}'
+    lines = lambda name: f'Workings!${W[name]}$2:${W[name]}${PLAN_END - PLAN_HEAD + 1}'  # without the heading: a match is the line number
+    line = lambda name, value: block([name], column(name, f'IF(LEFT({pl("J")},2)="OK",{value},"")', pl('A')))
+    who, amount, done = key(pl('A')), pl('D'), f'({pl("E")}=TRUE)'
+    line('Line who', who)
+    line('Line job', f'{who}&"|"&{text(pl("B"))}')
+    line('Line key', f'{who}&"|"&{text(pl("B"))}&"|"&{text(pl("C"))}')
+
+    # which line each payment counts on: the same name, else the line for anyone, else for a payment with no name the only line
+    per_row('Row job', f'IF({w("Cost")}=0,"",{w("Who")}&"|"&TRIM({w("Category")}))')
+    job = w('Row job')
+    first, final = (f'XMATCH({job},{lines("Line job")},0,{way})' for way in (1, -1))
+    per_row('Plan line', f'IF({job}="",0,IFNA(XMATCH({job}&"|"&{w("Payee")},{lines("Line key")}),IFNA(XMATCH({job}&"|",{lines("Line key")}),'
+                         f'IF({w("Payee")}="",IFNA(IF({first}={final},{first},0),0),0))))')
+    # a payment of a job that has a plan, on none of its lines
+    per_row('Outside', f'IF(({w("Cost")}<>0)*({w("Plan line")}=0)*ISNUMBER(XMATCH({w("Who")},{lines("Line who")})),1,0)')
+
+    line('Line paid', f'ROUND(SUMIF({w("Plan line")},ROW({pl("A")})-{PLAN_HEAD},{w("Cost")}),2)')
+    paid_line = aligned('Line paid')
+    spent_up = f'({amount}="")+{done}'  # nothing more to pay: the line costs what was paid
+    line('Line left', f'IF({spent_up},0,IF({amount}>{paid_line},ROUND({amount}-{paid_line},2),0))')
+    line('Line cost', f'IF({spent_up},{paid_line},IF({amount}>{paid_line},{amount},{paid_line}))')
+    line('Line blank', f'IF({amount}="",1,0)')
     this_month = 'TODAY()-DAY(TODAY())+1'
     block(['Months'], f'={{"Months";SORT(UNIQUE({{{this_month};IFERROR(FILTER({w("Month")},ISNUMBER({w("Month")})),{this_month})}}),1,FALSE)}}')
     for r in range(2, 200):
@@ -333,7 +366,9 @@ def build(case=None):
 
     # names to suggest under Paid to. XMATCH ignores capitals, so a name keeps the way it was first typed
     payee = w('Payee')
-    block(['Payee list'], f'={{"Payee list";IFERROR(LET(all,FILTER({payee},ROW({payee})>1,{payee}<>""),FILTER(all,XMATCH(all,all)=SEQUENCE(ROWS(all)))),"")}}')
+    named = f"'{PLAN}'!$C${PLAN_HEAD + 1}:$C${PLAN_END}"
+    block(['Payee list'], f'={{"Payee list";IFERROR(LET(both,VSTACK(IFERROR(FILTER({payee},ROW({payee})>1),""),ARRAYFORMULA(TRIM({named}))),'
+                          f'all,FILTER(both,both<>""),FILTER(all,XMATCH(all,all)=SEQUENCE(ROWS(all)))),"")}}')
 
     # the right half of Entries: what the client tabs paid or received
     out = f'{w("From")}<>""'
@@ -383,11 +418,16 @@ def build(case=None):
     for r, acc in enumerate(ACCOUNTS, 2):
         account_tab(tabs[acc], acc, w, about, opening(r), f"'Real balance'!$C${r}", balance)
     info_tab(tabs[INFO], w, side)
+    plan_tab(tabs[PLAN], w, about, group, aligned)
     for name in [*clients, TEMPLATE]:
         client_tab(tabs[name], w, about, group, paid)
     monthly_tab(tabs['Monthly'], w)
     help_tab(tabs['Help'])
     style(tabs, W, [*clients, TEMPLATE])
+    # an upload drops blank rows past 1,000, and then inserts rows inside every range that reaches past them. A value keeps
+    # both tabs long enough: an unticked Done box leaves its line empty
+    tabs[PLAN][f'E{PLAN_END}'] = False
+    tabs['Workings'].cell(PLAN_END, len(W) + 1, 0)
     if case:
         fill(tabs, case, clients)
         test_tab(wb.create_sheet('Test', 0), case, W)
@@ -476,6 +516,37 @@ def info_tab(ws, w, side):
         ws[f'{c}{INFO_HEAD}'] = each(h, f)
     ws[f'T{INFO_HEAD}'] = column('Check', f'IF({side("Project filled")}=0,,IF({side("Project problem")}<>"",{side("Project problem")},'
                                  f'IF({side("Tab problem")}<>"",{side("Tab problem")},"OK")))', area('A'))
+
+
+def plan_tab(ws, w, about, group, aligned):
+    """One line per client, trade and person. A to F are typed; G to J are each one formula in the heading row."""
+    area = lambda c: f'${c}${PLAN_HEAD}:${c}${PLAN_END}'
+    check = area('J')
+    red = f'COUNTIF({check},"?*")-1-COUNTIF({check},"OK*")'
+    ws['A1'] = PLAN
+    ws['A2'] = ('=IF(' + '+'.join(f'ISERROR({c}{PLAN_HEAD})' for c in 'GHIJ') + '>0,"Something was typed over an automatic column. Undo it, or clear those cells below the heading.",'
+                f'IF({red}=0,"Every line is OK.","Red lines are left out of the plan: "&({red})&"."))')
+    ws['A3'], ws['B3'] = 'Still to pay, all jobs', f'=ROUND(SUM({w("Line left")}),2)'
+    ws['C3'] = f'=LET(n,COUNTIF({w("Outside")},1),IF(n=0,"","Payments not in the plan: "&n&". See People."))'
+    for c, h in enumerate(PLANNED, 1):
+        ws.cell(PLAN_HEAD, c, h)
+    good = f'LEFT({check},2)="OK"'
+    for c, h, name in (('G', 'Paid', 'Line paid'), ('H', 'Still to pay', 'Line left')):
+        ws[f'{c}{PLAN_HEAD}'] = column(h, f'IF({good},{aligned(name)},)', area('A'))
+    amount, so_far = area('D'), aligned('Line paid')
+    ws[f'I{PLAN_HEAD}'] = column('Over plan', f'IF({good},IF({amount}="",,IF({so_far}>{amount},ROUND({so_far}-{amount},2),)),)', area('A'))
+    client, trade, person, done = area('A'), area('B'), area('C'), area('E')
+    spending = '{' + ','.join(f'"{g}"' for g in ('Labour', 'Materials', 'Company', 'Personal', UNSORTED)) + '}'
+    ws[f'J{PLAN_HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
+        f'who,{key(client)}', f'full,who&"|"&{text(trade)}&"|"&{text(person)}', f'kind,{group(text(trade))}',
+        # a Done box that was ticked and unticked holds FALSE: the line is still empty
+        f'IF(ROW({client})=MIN(ROW({client})),"Check",IF((LEN(TRIM({client}&{trade}&{person}&{amount}&{area("F")}))=0)*({done}<>TRUE),,' + choose(
+            (f'(who="")+ISNA(XMATCH(who,{w("Party")}))', f'"Choose a client that is in {INFO} and OK there."'),
+            (f'ISNA(XMATCH(kind,{spending}))', '"Choose a trade: a spending category from the Categories tab."'),
+            (bad_amount(amount), '"Type the plan amount as a plain number, not below zero."'),
+            (f'XMATCH(full,full)<>ROW({client})-{PLAN_HEAD - 1}', '"This client, trade and person is already on a line above."'),
+            (f'{amount}=""', '"OK. Type the plan amount when you know it. Until then only what is paid counts."'),
+            last='"OK"') + '))']) + '))'
 
 
 def client_tab(ws, w, about, group, paid):
@@ -752,6 +823,20 @@ def style(tabs, W, clients):
         header(ws, 5, last=8 if cash else 7)
         ws.freeze_panes = 'A6'
 
+    ws = tabs[PLAN]
+    rows = range(PLAN_HEAD + 1, PLAN_END + 1)
+    title(ws, 'A1')
+    widths(ws, 24, 20, 18, 14, 8, 30, 14, 14, 14, 44)
+    ws['A3'].font = ws['B3'].font = bold
+    ws['B3'].number_format, ws['C3'].font = MONEY, soft
+    body(ws, rows, range(1, 11), {c: MONEY for c in (4, 7, 8, 9)}, range(1, 7))
+    pick(ws, f'A{rows[0]}:A{PLAN_END}', projects, f'Add the client in {INFO} first.')
+    pick(ws, f'B{rows[0]}:B{PLAN_END}', categories, 'Choose a category from the Categories tab.')
+    pick(ws, f'C{rows[0]}:C{PLAN_END}', payees, new_name, strict=False)
+    mark(ws, 'A', 'J', (rows[0], PLAN_END), 'J')
+    header(ws, PLAN_HEAD, last=10)
+    ws.freeze_panes = f'A{PLAN_HEAD + 1}'
+
     ws = tabs[INFO]
     title(ws, 'A1')
     ws.sheet_view.showGridLines = False
@@ -817,7 +902,7 @@ def style(tabs, W, clients):
         header(tabs[name], 1)
         tabs[name].freeze_panes = 'A2'
         tabs[name].sheet_state = 'hidden'
-    for name in ('Entries', *clients, INFO, 'Categories', 'Real balance'):
+    for name in ('Entries', *clients, PLAN, INFO, 'Categories', 'Real balance'):
         tabs[name].sheet_properties.tabColor = 'F6B26B'
     for name in (*ACCOUNTS, 'Monthly'):
         tabs[name].sheet_properties.tabColor = '6FA8DC'
@@ -840,6 +925,8 @@ def fill(tabs, case, clients):
         for start, rows in zip(LISTS, lists):
             for r, row in enumerate(rows, HEAD + 1):
                 put(tabs[name], r, [(start + i, h) for i, h in enumerate(LIST) if h != 'Balance'], row)
+    for r, row in enumerate(case['plan'], PLAN_HEAD + 1):
+        put(tabs[PLAN], r, enumerate(PLANNED, 1), row)
     for r, row in enumerate(case['projects'], INFO_HEAD + 1):
         put(tabs[INFO], r, [(1, 'Project No'), (2, 'Client Name'), (3, 'Status'), (4, 'Tab name'), (5, 'Design'), (8, 'Execution'), (11, 'Project')], row)
     for r, acc in enumerate(ACCOUNTS, 2):
@@ -895,6 +982,27 @@ def test_tab(ws, case, W):
         r = ACCOUNTS.index(acc) + 2
         if page['difference'] is not None:
             check(f'{acc} difference', page['difference'], f"'Real balance'!G{r}")
+    for r, line in enumerate(at['plan'], PLAN_HEAD + 1):
+        cell = lambda c: f"'{PLAN}'!{c}{r}"
+        if line['state'] is None:
+            check(f'{PLAN} row {r} empty', 1, f'IF({cell("J")}="",1,0)', f'={cell("J")}')
+        else:
+            ok_rows(PLAN, PLAN, 'J', r, [line['state']])
+        for c, name in zip('GHI', ('paid', 'left', 'over')):
+            if line[name] is None:
+                check(f'{PLAN} row {r} {name} blank', 1, f'IF({cell(c)}="",1,0)', f'={cell(c)}')
+            else:
+                check(f'{PLAN} row {r} {name}', line[name], cell(c))
+    of = lambda name: f'Workings!{W[name]}:{W[name]}'
+    check('Payments not in the plan', at['outside']['count'], f'COUNTIF({of("Outside")},1)')
+    check('Amount not in the plan', at['outside']['amount'], f'SUMIF({of("Outside")},1,{of("Cost")})')
+    check('Cost of the plan lines', at['planCost'], f'SUM({of("Line cost")})')
+    check('Plan lines with no amount', at['planBlank'], f'SUM({of("Line blank")})')
+    check('Still to pay, all jobs', round(sum(line['left'] or 0 for line in at['plan']), 2), f"'{PLAN}'!B3")
+    count, red = at['outside']['count'], sum(line['state'] == 0 for line in at['plan'])
+    for what, c, says in (('not in the plan message', 'C3', f'Payments not in the plan: {count}. See People.' if count else ''),
+                          ('status', 'A2', f'Red lines are left out of the plan: {red}.' if red else 'Every line is OK.')):
+        check(f'{PLAN} {what}', 1, f'IF(\'{PLAN}\'!{c}="{says}",1,0)', f"='{PLAN}'!{c}")
     check('Rows from client tabs in Entries', at['shownInEntries'], 'COUNT(Entries!O:O)')
     check('Their money in less money out', at['shownNet'], 'SUM(Entries!S:S)-SUM(Entries!T:T)')
     check('Their rows with a Paid to', at['shownNames'], 'COUNTIF(Entries!X:X,"?*")-1')
@@ -919,18 +1027,25 @@ def finish(sheets, extra=()):
         box = dict(sheetId=sheets[name][0], startRowIndex=first, endRowIndex=last, startColumnIndex=left, endColumnIndex=right)
         return {k: v for k, v in box.items() if v is not None}
     requests = [{'updateSpreadsheetProperties': {'properties': {'locale': 'en_GB', 'timeZone': 'Asia/Kolkata'}, 'fields': 'locale,timeZone'}}]
-    for name, rows in (('Entries', ROWS + 1), ('Workings', STEPS + 1), *((name, STEPS + 1) for name in ACCOUNTS)):
+    for name, rows in (('Entries', ROWS + 1), (PLAN, PLAN_END), ('Workings', STEPS + 1), *((name, STEPS + 1) for name in ACCOUNTS)):
         if sheets[name][1] < rows:
             requests.append({'appendDimension': {'sheetId': sheets[name][0], 'dimension': 'ROWS', 'length': rows - sheets[name][1]}})
     if sheets['Entries'][1] < ROWS + 1:
         for kind in ('FORMAT', 'DATA_VALIDATION'):
             requests.append({'copyPaste': {'source': area('Entries', 1, 2, 0, 24), 'pasteType': 'PASTE_' + kind,
                                            'destination': area('Entries', 2, ROWS + 1, 0, 24)}})
+    lines = lambda left, right: area(PLAN, PLAN_HEAD, PLAN_END, left, right)
+    for kind in ('FORMAT', 'DATA_VALIDATION'):
+        requests.append({'copyPaste': {'source': area(PLAN, PLAN_HEAD, PLAN_HEAD + 1, 0, 10), 'pasteType': 'PASTE_' + kind,
+                                       'destination': area(PLAN, PLAN_HEAD + 1, PLAN_END, 0, 10)}})
+    requests.append({'setDataValidation': {'range': lines(4, 5), 'rule': {'condition': {'type': 'BOOLEAN'}}}})  # the Done tick boxes
+    requests.append({'setBasicFilter': {'filter': {'range': area(PLAN, PLAN_HEAD - 1, PLAN_END, 0, 10)}}})
     for name in ACCOUNTS:
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, 8), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, 8)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
-    fixed = {HOME, 'Entries', INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
+    fixed = {HOME, 'Entries', PLAN, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
+              area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 18), (19, 20))),
               *(area(name) for name in (*ACCOUNTS, 'Help', 'Workings', 'Lists'))]

@@ -7,7 +7,7 @@ import datetime
 import json
 import random
 import sys
-from build import ACCOUNTS, FEE, GROUPS, PAID, PARTS, RECEIPTS, UNSORTED
+from build import ACCOUNTS, FEE, GROUPS, PAID, PARTS, PLANNED, RECEIPTS, UNSORTED
 
 GROUP = {name: g for g, names in GROUPS.items() for name in names}
 COSTS = ('Labour', 'Materials', 'Company', 'Personal', UNSORTED)
@@ -24,6 +24,10 @@ def bad_money(v, least):
 
 def party(value):
     return '' if blank(value) else str(value).split()[0].upper()
+
+
+def name_of(value):
+    return ' '.join(str(value or '').split())
 
 
 def read(row, in_tab, client, known, real):
@@ -80,18 +84,68 @@ def read(row, in_tab, client, known, real):
         share = paise(material) if side == 'B' else 0
     group = GROUP.get(category)
     credit, debit = paise(credit), paise(debit)
+    raw = (paise(other) if in_tab and not blank(other) else debit) - credit  # what was paid less what came back, not what was charged
     charged, moved = debit, credit + debit
     if not blank(other):
         charged, moved = (debit, paise(other)) if in_tab else (paise(other), debit)
     return dict(day=day, what=row.get('Description') or '', client=client, category=category, group=group,
                 credit=credit if client else 0, debit=charged if client else 0,
-                payee=' '.join(str(row.get('Paid to') or '').split()),
+                payee=name_of(row.get('Paid to')), cost=raw if client and group in COSTS else 0,
                 out=account if debit else None, into=into if debit else account, moved=moved if account else 0,
                 margin=charged - moved if not blank(other) else 0, in_tab=in_tab, is_credit=credit > 0,
                 state=2 if remark else 1, unpaid=in_tab and not choice, side=side, share=share)
 
 
-def solve(name, entries, tabs, projects, real, month):
+def job_lines(plan, known, ledger):
+    """Each line of the Job plan, and the payments of planned jobs that are on none of them. Sets 'line' on each movement."""
+    seen, lines, good = set(), [], []
+    for row in plan:
+        who, trade, to, amount = party(row.get('Client')), str(row.get('Trade') or '').strip(), name_of(row.get('Paid to')).upper(), row.get('Plan')
+        if all(blank(row.get(h)) for h in ('Client', 'Trade', 'Paid to', 'Plan', 'Notes')) and row.get('Done') is not True:
+            lines.append(dict(state=None))
+            continue
+        key = who, trade.upper(), to
+        state = 0 if who not in known or GROUP.get(trade) not in COSTS or (not blank(amount) and bad_money(amount, 0)) or key in seen \
+            else 2 if blank(amount) else 1
+        seen.add(key)
+        lines.append(dict(state=state))
+        if state:
+            good.append(dict(at=lines[-1], who=who, trade=trade.upper(), to=to, plan=None if blank(amount) else paise(amount),
+                             done=row.get('Done') is True, paid=0))
+    planned_jobs = {one['who'] for one in good}
+    outside = []
+    for m in ledger:
+        m['line'] = None
+        if not m['cost']:
+            continue
+        mine = [one for one in good if (one['who'], one['trade']) == (m['client'], m['category'].upper())]
+        payee = m['payee'].upper()
+        line = next((one for one in mine if one['to'] == payee), None) or next((one for one in mine if not one['to']), None) \
+            or (mine[0] if not payee and len(mine) == 1 else None)
+        if line:
+            m['line'] = line
+            line['paid'] += m['cost']
+        elif m['client'] in planned_jobs:
+            outside.append(m)
+    cost = 0
+    for one in good:
+        plan_, paid = one['plan'], one['paid']
+        spent_up = one['done'] or plan_ is None
+        cost += paid if spent_up else max(plan_, paid)
+        one['at'].update(paid=rupees(paid), left=rupees(0 if spent_up else max(0, plan_ - paid)),
+                         over=rupees(paid - plan_) if plan_ is not None and paid > plan_ else None)
+    for line in lines:
+        for k in ('paid', 'left', 'over'):
+            line.setdefault(k, None)
+    # nothing is lost: a planned job's lines and its payments outside add up to all it cost
+    for who in planned_jobs:
+        assert sum(one['paid'] for one in good if one['who'] == who) + sum(m['cost'] for m in outside if m['client'] == who) \
+            == sum(m['cost'] for m in ledger if m['client'] == who)
+    return dict(plan=lines, outside=dict(count=len(outside), amount=rupees(sum(m['cost'] for m in outside))),
+                planCost=rupees(cost), planBlank=sum(one['plan'] is None for one in good))
+
+
+def solve(name, entries, tabs, projects, real, month, plan=()):
     known, seen_tabs, project_rows, info, own_tab = [], set(), [], {}, {}
     for p in projects:
         no = str(p.get('Project No') or '')
@@ -130,6 +184,7 @@ def solve(name, entries, tabs, projects, real, month):
         twice = m and m['client'] and any((m['client'], m['day'], m['is_credit'], a) in same for a in (m['credit'] + m['debit'], m['moved']))
         states.append(0 if not m else 2 if twice else m['state'])
     ledger = [m for m in entry_moves if m] + tab_moves
+    planning = job_lines(plan, known, ledger)
     in_order = sorted(ledger, key=lambda m: m['day'])
     # nothing that reaches or leaves the accounts may be missing from Monthly
     assert all(m['group'] in ('Client receipt', 'Firm income', *COSTS) for m in ledger if m['moved'] and not (m['out'] and m['into']))
@@ -202,12 +257,13 @@ def solve(name, entries, tabs, projects, real, month):
     categories = {c: spent([m for m in chosen if m['category'] == c]) for c in GROUP if GROUP[c] in COSTS}
     moved_in_tabs = [m for m in tab_moves if m['out'] or m['into']]
     everything, clients = sum(paise(a['now']) for a in accounts.values()), sum(paise(p['left']) for p in pages.values())
-    return dict(name=name, entries=entries, tabs=tabs, projects=projects, real=real, month=month, expected=dict(
+    return dict(name=name, entries=entries, tabs=tabs, projects=projects, real=real, month=month, plan=list(plan), expected=dict(
+        **planning,
         entries=states, tabRows=tab_rows, projectRows=project_rows, projects={info[no]['Project No']: page for no, page in pages.items()},
         tabs=tab_pages, accounts=accounts, trend=trend, categories={c: v for c, v in categories.items() if v},
         top={**{f'{a} balance now': accounts[a]['now'] for a in ACCOUNTS}, 'All accounts': rupees(everything),
              'Money left for all clients': rupees(clients), "Firm's own money": rupees(everything - clients)},
-        shownInEntries=len(moved_in_tabs), shownNames=sum(bool(m['payee']) for m in moved_in_tabs), payees=len({m['payee'].upper() for m in ledger if m['payee']}), shownNet=rupees(total(moved_in_tabs, signed))))
+        shownInEntries=len(moved_in_tabs), shownNames=sum(bool(m['payee']) for m in moved_in_tabs), payees=len(({m['payee'].upper() for m in ledger} | {name_of(row.get('Paid to')).upper() for row in plan}) - {''}), shownNet=rupees(total(moved_in_tabs, signed))))
 
 
 def in_tab(date, what, category, credit, debit, paid, actual=None, to=None):
@@ -316,7 +372,58 @@ def parts():
     return case
 
 
-def made_up(seed, entries, clients, per_list):
+def planned(client, trade, to=None, amount=None, done=None):
+    return {k: v for k, v in zip(PLANNED, (client, trade, to, amount, done)) if v is not None}
+
+
+def job_plan():
+    """The job plan: every matching rule, a return, rows paid from no account and red lines. The answers below are worked out by hand."""
+    real = {a: {'Opening balance': b, 'Opening date': serial('2026-12-01')} for a, b in zip(ACCOUNTS, (500000, 0, 0))}
+    projects = [{'Project No': 'J1', 'Client Name': 'Job One', 'Tab name': 'J1 Sample', 'Design': 40000, 'Execution': 30000, 'Project': 300000},
+                {'Project No': 'J2', 'Client Name': 'Job Two', 'Tab name': 'J2 Sample', 'Design': 10000, 'Project': 100000},
+                {'Project No': 'J3', 'Client Name': 'Job Three', 'Tab name': 'J3 Sample', 'Project': 50000}]
+    one, two, three = 'J1 Job One', 'J2 Job Two', 'J3 Job Three'
+    plan = [
+        planned(one, 'Carpenter', 'Carpenter A', 100000), planned(one, 'Plywood', 'Vendor A', 90000), planned(one, 'Electrician', None, 60000),
+        planned('J2 Old name', 'Carpenter', 'Ram', 20000),  # only the number counts
+        planned(two, 'Carpenter', None, 5000), planned(two, 'Plywood', 'Shop One', 30000),
+        planned(two, 'Painter', 'Asha', 8000, True), planned(two, 'Tiles'),
+        planned(two, 'Painter', 'asha ', 100), planned(two, 'Project payment', None, 50),  # both red
+        planned(two, 'Hardware', 'Shop *', 4000), planned(two, 'Hardware', 'Shop Two', 6000),
+        planned(None, None, None, None, False),  # unticked again: an empty line
+    ]
+
+    def row(what, category, credit, debit, paid='Current', to=None, date='2026-12-05'):
+        return in_tab(date, what, category, credit, debit, paid, None, to)
+
+    tabs = {'J1 Sample': [[], []], 'J3 Sample': [[], []], 'J2 Sample': [[
+        row('Payment', 'Project payment', 50000, None), row('Design', 'Design fee', 10000, None),
+        row('Fee', FEE, None, 4000, 'Current to Savings'), row('Carpenter', 'Carpenter', None, 12000, to='ram'),
+        row('Another carpenter', 'Carpenter', None, 1000, to='Sita'), row('Old painting', 'Painter', None, 7000, 'Before start', 'Asha', '2026-11-20'),
+        row('Share of salary', 'Salary', None, 900, 'No payment'), row('Red', 'Carpenter', None, 'ten'),
+    ], [row('No account yet', 'Tiles', None, 2500, None), row('No name', 'Hardware', None, 700)]]}
+    entries = [
+        in_entries('2026-12-02', 'Payment', one, 'Project payment', 200000, None, 'Current'),
+        in_entries('2026-12-03', 'Carpenter', one, 'Carpenter', None, 60000, 'Current', payee='Carpenter A'),
+        in_entries('2026-12-04', 'Plywood', one, 'Plywood', None, 95000, 'Current', payee='Vendor A'),
+        in_entries('2026-12-05', 'Electrician', one, 'Electrician', None, 20000, 'Current'),
+        in_entries('2026-12-06', 'Plywood, marked up', two, 'Plywood', None, 9000, 'Current', charged=10000),
+        in_entries('2026-12-07', 'Plywood back', two, 'Plywood', 1500, None, 'Current', payee='Shop One'),
+        in_entries('2026-12-08', 'Carpenter', three, 'Carpenter', None, 500, 'Current', payee='Ram'),
+    ]
+    case = solve('Job plan', entries, tabs, projects, real, '2026-12', plan)
+    at = case['expected']
+    assert [l['state'] for l in at['plan']] == [1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 1, 1, None]
+    assert [l['paid'] for l in at['plan']] == [60000, 95000, 20000, 12000, 1000, 7500, 7000, 2500, None, None, 0, 0, None]
+    assert [l['left'] for l in at['plan']] == [40000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None]
+    assert at['outside'] == dict(count=2, amount=1600)  # 700 Hardware could be either line; 900 salary. J3 has no plan
+    assert [at['projects'][j]['left'] for j in ('J1', 'J2', 'J3')] == [25000, 23400, -500]
+    without = solve('Job plan', entries, tabs, projects, real, '2026-12')['expected']
+    assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a plan changes no money
+    return case
+
+
+def made_up(seed, entries, clients, per_list, lines=8):
     """Random rows. About one in seven has something wrong with it."""
     rnd = random.Random(seed)
     day = lambda: rnd.randint(serial('2026-06-02'), serial('2027-05-28'))
@@ -397,7 +504,21 @@ def made_up(seed, entries, clients, per_list):
         rows.append(move(row, f'R{no} Sample client {no}', PARTS[0]))
     real = {a: {'Opening balance': b, 'Opening date': serial('2026-06-01'), 'Real balance': 1000, 'Date checked': serial('2026-12-15')}
             for a, b in zip(ACCOUNTS, (50000.5, 0, -1200))}
-    return entries_of(rows), tabs, projects, real, '2027-02'
+
+    def plan_line(i):
+        row = planned(f'R{i} Sample client {i}', rnd.choice(names(*COSTS)), rnd.choice([None, None, 'Ram', 'ram ', 'Sita', 'Shop One', 'Shop *', 'Vendor A']),
+                      rnd.choice([None, *[amount()] * 9]), rnd.choice([None] * 6 + [True, False]))
+        if rnd.random() < 0.1:
+            heading, value = rnd.choice([('Client', 'Z9 Nobody'), ('Trade', None), ('Trade', 'Project payment'), ('Plan', 'ten'), ('Plan', -5)])
+            row.pop(heading, None)
+            if value is not None:
+                row[heading] = value
+        return row
+    plan = [plan_line(i) for i in range(1, clients + 1) for _ in range(lines)]
+    # one line whose returns are above its payments: the first, so that no line above can make it red
+    plan[0] = planned('R1 Sample client 1', 'Glass', 'Vendor A', 5000)
+    rows.append(in_entries('2027-02-01', 'made up', 'R1 Sample client 1', 'Glass', 90_000_000, None, 'Current', payee='Vendor A'))
+    return entries_of(rows), tabs, projects, real, '2027-02', plan
 
 
 def entries_of(rows):
@@ -413,7 +534,7 @@ def move(row, client, part):
                      paid if actual is None else actual, account, into, None if actual is None else paid, part, row.get('Paid to'))))
 
 
-def swapped(entries, tabs, projects, real, month):
+def swapped(entries, tabs, projects, real, month, plan):
     """Every good payment of a client tab typed in Entries instead. Balances must not change."""
     names = {p.get('Tab name'): f"{p['Project No']} {p['Client Name']}" for p in projects if p.get('Tab name') and p.get('Client Name')}
     known = [party(n) for n in names.values()]
@@ -424,15 +545,18 @@ def swapped(entries, tabs, projects, real, month):
             goes = [PAID.get(r.get('Paid from'), (None,))[0] and read(r, True, party(names[tab]), known, real) and r.get('Actually paid') != 0 for r in rows]
             entries += entries_of(move(r, names[tab], part) for r, g in zip(rows, goes) if g)
             left[tab].append([r for r, g in zip(rows, goes) if not g])
-    return entries, left, projects, real, month
+    return entries, left, projects, real, month, plan
 
 
 if __name__ == '__main__':
     small = made_up(1, 300, 4, 60)
     half_filled = {**small[3], 'Current': {k: v for k, v in small[3]['Current'].items() if k != 'Date checked'}}  # the opening still counts
-    cases = [patterns(), solve('Nothing typed', [], {}, [], half_filled, small[4]), solve('Random', *small), solve('The same, typed in Entries', *swapped(*small)), solve('Large', *made_up(2, 4500, 15, 200)), parts()]
+    cases = [patterns(), solve('Nothing typed', [], {}, [], half_filled, small[4]), solve('Random', *small), solve('The same, typed in Entries', *swapped(*small)), solve('Large', *made_up(2, 4500, 15, 200, 66)), parts(),
+             job_plan()]
     one, other = (c['expected'] for c in cases[2:4])
     assert one['top'] == other['top'] and one['projects'] == other['projects'] and one['trend'] == other['trend']
+    assert one['plan'] == other['plan']
+    assert any((line['paid'] or 0) < 0 for line in one['plan'])
     spent = lambda at: {tab: (p['labourSpent'], p['materialSpent']) for tab, p in at['tabs'].items()}
     assert spent(one) == spent(other)  # typed in Entries with the same Part, a part's spending must not change
     json.dump(cases, open(sys.argv[1], 'w', encoding='utf-8'))
