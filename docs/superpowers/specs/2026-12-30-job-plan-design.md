@@ -51,7 +51,7 @@ A new optional column, **Paid to**: the person or shop a payment went to, or a r
 - The Add payment box has it as well.
 - Any word can be typed. The names already used in payments and in the Job plan are offered as suggestions.
 - Names are compared without regard to capitals and extra spaces. A different spelling is a different person.
-- Blank is always fine. It never makes a row red.
+- Blank is always fine. It never makes a row red. A Paid to that shows an error (typed with + or = in front) does.
 
 ## The Job plan tab
 
@@ -83,8 +83,8 @@ There is room for 1,000 lines. The heading row has filter buttons. A closed proj
 All automatic. It is a tab of its own because a filter on the Job plan hides whole rows, and would hide lists beside it too.
 
 1. **People:** each name used, with Paid and Still to pay over all jobs. Paid includes payments to them that are in no plan.
-   A payment with no name that counts on a plan line counts for the name on that line. A share typed with No payment should
-   leave Paid to blank, or the person is counted twice.
+   A payment with no name that counts on a plan line counts for the name on that line. A No payment row never takes that
+   name; one that names a person itself counts for them, so a share should leave Paid to blank.
 2. **Payments not in the plan:** date, description, client, category, paid to and amount, for clients that have at least one good
    plan line. It tells the client which line to add, or which name to correct.
 

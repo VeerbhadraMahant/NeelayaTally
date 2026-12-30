@@ -37,6 +37,8 @@ def name_of(value):
 
 def read(row, in_tab, client, known, real):
     """The movement a row makes, or None if something is wrong with it."""
+    if str(row.get('Paid to')).startswith('='):  # a name that shows an error: whose line would it count on?
+        return None
     credit, debit = (row.get(h) for h in (('Credit', 'Debit') if in_tab else ('Money in', 'Money out')))
     other = row.get('Actually paid' if in_tab else 'Charged to client')
     day, category = row.get('Date'), row.get('Category') or ''
@@ -98,7 +100,7 @@ def read(row, in_tab, client, known, real):
                 payee=name_of(row.get('Paid to')), spent=raw if group in COSTS else 0, cost=raw if client and group in COSTS else 0,
                 out=account if debit else None, into=into if debit else account, moved=moved if account else 0,
                 margin=charged - moved if not blank(other) else 0, in_tab=in_tab, is_credit=credit > 0,
-                state=2 if remark else 1, unpaid=in_tab and not choice, side=side, share=share)
+                state=2 if remark else 1, unpaid=in_tab and not choice, no_payment=choice == 'No payment', side=side, share=share)
 
 
 def job_lines(plan, known, ledger):
@@ -154,8 +156,9 @@ def job_lines(plan, known, ledger):
     for who in planned_jobs:
         assert sum(one['paid'] for one in good if one['who'] == who) + sum(m['cost'] for m in outside if m['client'] == who) \
             == sum(m['cost'] for m in ledger if m['client'] == who)
-    # each name paid, with or without a client, or on a good line. A payment with no name that counts on a line is that line's name
-    paid_to = lambda m: m['payee'].upper() or (m['line']['to'] if m['line'] else '')
+    # each name paid, with or without a client, or on a good line. A payment with no name that counts on a line is that line's name;
+    # a No payment row is not a payment, so it counts only for a name typed on it
+    paid_to = lambda m: m['payee'].upper() or (m['line']['to'] if m['line'] and not m['no_payment'] else '')
     people = {name: dict(paid=rupees(sum(m['spent'] for m in ledger if paid_to(m) == name)),
                          left=rupees(sum(one['left'] for one in good if one['to'] == name)))
               for name in sorted(({m['payee'].upper() for m in ledger} | {one['to'] for one in good}) - {''})}
@@ -530,11 +533,14 @@ def job_plan():
     def row(what, category, credit, debit, paid='Current', to=None, date='2026-12-05'):
         return in_tab(date, what, category, credit, debit, paid, None, to)
 
-    tabs = {'J1 Sample': [[], []], 'J3 Sample': [[], []], 'J2 Sample': [[
+    # a share with no name is on Carpenter A's line but is not paid to them; one that names a person is theirs
+    shares = [row('Share of carpentry', 'Carpenter', None, 2000, 'No payment'), row('Share of ply', 'Plywood', None, 1000, 'No payment', 'Vendor A')]
+    tabs = {'J1 Sample': [shares, []], 'J3 Sample': [[], []], 'J2 Sample': [[
         row('Payment', 'Project payment', 50000, None), row('Design', 'Design fee', 10000, None),
         row('Fee', FEE, None, 4000, 'Current to Savings'), row('Carpenter', 'Carpenter', None, 12000, to='ram'),
         row('Another carpenter', 'Carpenter', None, 1000, to='Sita'), row('Old painting', 'Painter', None, 7000, 'Before start', 'Asha', '2026-11-20'),
         row('Share of salary', 'Salary', None, 900, 'No payment'), row('Red', 'Carpenter', None, 'ten'),
+        row('Red: the name shows an error', 'Plywood', None, 250, to=BROKEN),
     ], [row('No account yet', 'Tiles', None, 2500, None), row('No name', 'Hardware', None, 700)]]}
     entries = [
         in_entries('2026-12-02', 'Payment', one, 'Project payment', 200000, None, 'Current'),
@@ -546,23 +552,25 @@ def job_plan():
         in_entries('2026-12-08', 'Carpenter', three, 'Carpenter', None, 500, 'Current', payee='Ram'),
         # neither 'Shop *' nor 'Shop Two': a name with a star stands only for itself
         in_entries('2026-12-10', 'Hardware', two, 'Hardware', None, 300, 'Current', payee='Shop Three'),
+        # red: read as no name it would count as Shop One's, the only Plywood line of J2
+        in_entries('2026-12-11', 'Plywood', two, 'Plywood', None, 4000, 'Current', payee=BROKEN),
     ]
     case = solve('Job plan', entries, tabs, projects, real, '2026-12', plan)
     at = case['expected']
     assert [l['state'] for l in at['plan']] == [1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 1, 1, None, 0]
-    assert [l['paid'] for l in at['plan']] == [60000, 95000, 20000, 12000, 1000, 7500, 7000, 2500, None, None, 0, 0, None, None]
-    assert [l['left'] for l in at['plan']] == [40000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None, None]
-    # one red row in J2's tab, and three red lines of J2: Painter twice, Project payment, the broken amount
-    assert at['status'].endswith('Red rows in client tabs: 1. Job plan: 3. ')
+    assert [l['paid'] for l in at['plan']] == [62000, 96000, 20000, 12000, 1000, 7500, 7000, 2500, None, None, 0, 0, None, None]
+    assert [l['left'] for l in at['plan']] == [38000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None, None]
+    # two red rows in J2's tab and one in Entries, and three red lines of J2: Painter twice, Project payment, the broken amount
+    assert at['status'].endswith('Red rows in Entries: 1. client tabs: 2. Job plan: 3. ')
     assert at['notes']['J2'].endswith('Red lines on the Job plan for this client, left out: 3.')
     assert at['outside'] == dict(count=3, amount=1900)  # 700 Hardware could be either line; 900 salary; Shop Three. J3 has no plan
-    assert [at['projects'][j]['left'] for j in ('J1', 'J2', 'J3')] == [25000, 23100, -500]
+    assert [at['projects'][j]['left'] for j in ('J1', 'J2', 'J3')] == [22000, 23100, -500]
     jobs = {no: tuple(at['jobs'][no].values()) for no in ('J1', 'J2', 'J3')}
-    assert jobs['J1'] == (250000, 255000, 50000, 45000, 115000, 80000, 0, -55000)
+    assert jobs['J1'] == (250000, 256000, 50000, 44000, 114000, 78000, 0, -56000)
     assert jobs['J2'] == (None, 76400, None, 23600, 33600, 44500, 6000, -27400)  # a plan amount is missing
     assert jobs['J3'] == (None, None, None, None, None, None, 0, None)
     # Shop One: the 9,000 with no name is on their line, the only Plywood line of J2, so it is theirs: 9,000 - 1,500 back = 7,500
-    assert at['people'] == {'CARPENTER A': dict(paid=60000, left=40000), 'VENDOR A': dict(paid=95000, left=0), 'RAM': dict(paid=12500, left=8000),
+    assert at['people'] == {'CARPENTER A': dict(paid=60000, left=38000), 'VENDOR A': dict(paid=96000, left=0), 'RAM': dict(paid=12500, left=8000),
                             'SITA': dict(paid=1000, left=0), 'SHOP ONE': dict(paid=7500, left=22500), 'ASHA': dict(paid=7000, left=0),
                             'SHOP *': dict(paid=0, left=4000), 'SHOP TWO': dict(paid=0, left=6000), 'SHOP THREE': dict(paid=300, left=0)}
     without = solve('Job plan', entries, tabs, projects, real, '2026-12')['expected']
@@ -604,7 +612,6 @@ def due_money():
         line['Notes'] = 'SECRET note'
     # typed with + in front: none of these may drop its row
     due[2]['Notes'] = entries[1]['Description'] = tabs['D1 Sample'][0][0]['Description'] = BROKEN
-    entries[3]['Paid to'] = BROKEN
     limits = {'Design fee': 'ten', 'Fee or margin taken': -5, 'Tiles': -5, 'Project payment': 1000}
     case = solve('Payments due', entries, tabs, projects, real, '2026-12', due=due, limits=limits)
     # as a number cell reads: no trailing zeros, or SEARCH could never find it

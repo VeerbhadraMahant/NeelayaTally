@@ -296,7 +296,7 @@ def build(case=None):
     ws['M1'] = '=ARRAYFORMULA(LET(' + ','.join([
         f'client,{key("$C:$C")}', f'category,{text("$D:$D")}', f'account,{text("$G:$G")}', f'into,{text("$H:$H")}', f'kind,{group("category")}',
         f'same,client&"|"&TEXT($A:$A,"0")&IF($E:$E<>"","|in|","|out|")', f'part,{text("$J:$J")}',
-        'IF(ROW($A:$A)=1,"Check",' + checked([f'${c}:${c}' for c in 'ACDEFGHIJK'], ['$B:$B', '$L:$L'], choose(
+        'IF(ROW($A:$A)=1,"Check",' + checked([f'${c}:${c}' for c in 'ACDEFGHIJKL'], ['$B:$B'], choose(
             *date_rules('$A:$A'),
             *money_rules('$E:$E', '$F:$F', 'Money in', 'Money out'),
             (f'(client<>"")*NOT(ISNUMBER(XMATCH(client,{w("Party")})))', f'"Choose a client that is in {INFO} and OK there."'),
@@ -323,7 +323,7 @@ def build(case=None):
             last='"OK"')) + ')']) + '))'
 
     # ---- the ledger: every good row, wherever it was typed. Credit and Debit are the client's, Moved is what left From and reached To
-    cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material', 'Payee', 'Raw cost']
+    cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material', 'Payee', 'Raw cost', 'Unpaid share']
     income, spend, charged = number(e('E')), number(e('F')), number(e('I'))
     client = key(e('C'))
     # Side: the list of the client's tab the row is in, L, M or B for both. In Entries, Part decides it, or else the category's group
@@ -336,7 +336,7 @@ def build(case=None):
         e('A'), f'IFERROR({e("B")}&"")', client,
         counts_as(text(e('D')), group(text(e('D'))), f'{e("E")}<>""', f'{client}<>""', text(e('H'))), f'IF({client}="",0,{income})', f'IF({client}="",0,IF({e("I")}="",{spend},{charged}))',
         f'IF({e("F")}="","",{text(e("G"))})', f'IF({e("F")}="",{text(e("G"))},{text(e("H"))})', f'{income}+{spend}',
-        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K')), f'IFERROR({text(e("L"))})', f'{spend}-{income}'])
+        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K')), text(e('L')), f'{spend}-{income}', f'IF(ROW({e("A")})>0,0)'])
     credit, debit, real, choice = number(w('Tab credit')), number(w('Tab debit')), number(w('Tab actual')), text(w('Tab paid'))
     in_tabs = ','.join([
         w('Tab date'), f'{w("Tab description")}&""', w('Tab party'),
@@ -346,7 +346,7 @@ def build(case=None):
         f'IF({paid(choice, "B")}="",0,IF({w("Tab actual")}="",{credit}+{debit},{real}))',
         f'IF({w("Tab actual")}="",0,{debit}-{real})', f'IF(ROW({w("Tab date")})>0,"Client tab")',
         w('Tab side'), f'IF(ROW({w("Tab date")})>0,0)', text(w('Tab payee')),
-        f'IF({w("Tab actual")}="",{debit},{real})-{credit}'])
+        f'IF({w("Tab actual")}="",{debit},{real})-{credit}', f'IF({choice}="No payment",1,0)'])
     block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{{entries}}},LEFT({e("M")},2)="OK")', len(cols)) + ','
           + or_blank(f'FILTER({{{in_tabs}}},LEFT({w("Tab check")},2)="OK")', len(cols)) + '))')
     per_row = lambda name, value: block([name], column(name, f'IF({w("Date")}="",,{value})', w('Date')))
@@ -452,8 +452,9 @@ def build(case=None):
                       f'ISNUMBER(XMATCH({offered},{payee}))+ISNUMBER(XMATCH({offered},{lines("Line payee")}))),"")}}')
     place = lambda name: f'IF({name}="",0,IFNA(XMATCH({name},{lines("Person")}),0))'
     line('Line person', place(text(pl('C'))))
-    # a payment with no name that counts on a line is for the name on that line
-    per_row('Row person', f'IF({payee}="",XLOOKUP({w("Plan line")},SEQUENCE({ROOM - 1}),{lines("Line person")},0),{place(payee)})')
+    # a payment with no name that counts on a line is for the name on that line. A No payment row is not a payment: a share of
+    # a salary already counted where the salary was paid
+    per_row('Row person', f'IF({payee}="",IF({w("Unpaid share")}=1,0,XLOOKUP({w("Plan line")},SEQUENCE({ROOM - 1}),{lines("Line person")},0)),{place(payee)})')
 
     # beside each line of Due. What was received for a purpose fills its lines by due date, then line order; no date comes last
     du = lambda c: f"'{DUE}'!${c}${DUE_HEAD}:${c}${DUE_END}"
@@ -600,7 +601,11 @@ def account_tab(ws, acc, w, about, opening, opening_day, balance):
 
 def info_tab(ws, w, side):
     automatic = [*(f"'{PLAN}'!{c}{PLAN_HEAD}" for c in 'GHIJ'), *(f"'{DUE}'!{c}{DUE_HEAD}" for c in 'FGHIJ')]
-    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', *automatic, *(f'{c}{INFO_HEAD}' for c in 'STUW'), 'Categories!D1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
+    columns = {'Entries': ['Entries!M1', 'Entries!O1'], PLAN: automatic[:4], DUE: automatic[4:], INFO: [f'{c}{INFO_HEAD}' for c in 'STUW'],
+               'Categories': ['Categories!D1'], **{a: [f'{a}!A6'] for a in ACCOUNTS}}
+    errors = lambda cells: '+'.join(f'ISERROR({c})' for c in cells)
+    broken = errors([c for cells in columns.values() for c in cells] + [f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date')])
+    where = ','.join(f'IF({errors(cells)},"{tab}","")' for tab, cells in columns.items())
     rows = {'Entries': '(COUNTIF(Entries!M:M,"?*")-1-COUNTIF(Entries!M:M,"OK*"))',
             'client tabs': f'(COUNTIF({w("Tab party")},"#*")-COUNTIF({w("Tab check")},"OK*"))',
             INFO: f'(COUNTIF(W{INFO_HEAD}:W{END},"?*")-1-COUNTIF(W{INFO_HEAD}:W{END},"OK*"))',
@@ -613,7 +618,7 @@ def info_tab(ws, w, side):
     ws['A1'] = 'Project Information'
     checks = f'W{INFO_HEAD + 1}:W{END}'  # the Check column is far to the right, so the first problem is told at the top
     why = f'IFERROR(INDEX(FILTER({checks},{checks}<>"",LEFT({checks},2)<>"OK"),1),"")'
-    ws['A2'] = (f'=IF({broken}>0,"Totals are wrong: something was typed over an automatic column. Undo it, or clear those cells below the heading.",'
+    ws['A2'] = (f'=IF({broken}>0,"Totals are wrong: something was typed over an automatic column"&LET(at,TEXTJOIN(", ",TRUE,{where}),IF(at="",""," in "&at))&". Undo it, or clear those cells below the heading.",'
                 f'IF({"+".join(rows.values())}=0,IF({unpaid}=0,"Every row is OK.","The accounts are not complete. Rows in the client tabs with no Paid from: "&{unpaid}&"."),"Red rows are left out of the totals until they are fixed. Red rows in "&'
                 + '&'.join(f'IF({n}=0,"","{name}: "&{n}&". ")' for name, n in rows.items()) + f'&{why}))')
     top = [(f'{acc} balance', f'={acc}!B3') for acc in ACCOUNTS] + [
@@ -852,7 +857,7 @@ def client_tab(ws, w, about, group, paid, lines):
         ws[f'{c[5]}{HEAD}'] = running('Balance', day, f'LEFT({check},2)="OK"', credit, debit)
         ws[f'{c[-1]}{HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
             f'category,{text(cat)}', f'paid,{text(choice)}', f'kind,{group("category")}', f'account,{paid("paid", "B")}&""', f'into,{paid("paid", "C")}&""',
-            f'IF(ROW({day})=MIN(ROW({day})),"Check",' + checked([day, cat, credit, debit, choice, actual], [what, payee], choose(
+            f'IF(ROW({day})=MIN(ROW({day})),"Check",' + checked([day, cat, credit, debit, choice, actual, payee], [what], choose(
                 *date_rules(day),
                 *money_rules(credit, debit, 'Credit', 'Debit'),
                 (f'(paid<>"")*ISNA(XMATCH(paid,Lists!$A$2:$A${len(PAID) + 1}))', '"Choose Paid from in the list."'),
@@ -945,7 +950,7 @@ def help_tab(ws):
                  'Under Paid to, name the person or shop, on the line and on each payment. A line with no name is for anyone in that trade.',
                  'A name spelled differently is another person. Capital letters and extra spaces do not matter.',
                  'A payment with no name counts on the line with no name, or on the only line of that trade, and then for the name on it.',
-                 'On a share typed with No payment, leave Paid to blank, or the person is counted twice.',
+                 'A share typed with No payment counts for nobody. Leave its Paid to blank, or the person is counted twice.',
                  'A payment that fits no line still counts in the cost. The People tab lists it, and what each person was paid and is still owed.',
                  'Tick Done when nothing more will be paid on a line.',
                  'A return is money in, with its category, such as Plywood, and the shop under Paid to. It lowers what was paid.',

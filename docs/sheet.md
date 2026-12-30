@@ -63,7 +63,7 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
   category, and goes to one line of the same client and trade: the line with the same Paid to; else the line with a blank
   Paid to; else, if the payment has no Paid to and there is only one line, that line. Otherwise it is listed on People as not
   in the plan, and still counts in the job's cost. Names compare without regard to capitals and extra spaces.
-  On People, a payment with no name that counts on a named line counts for that name.
+  On People, a payment with no name that counts on a named line counts for that name; a No payment row does not.
 - Adding or deleting rows is safe in Job plan, Due and Project Information.
 - The Due tab has one line per expected client payment. What the client has paid for a purpose, less refunds, fills that
   purpose's lines by due date and then line order; a line with no date comes last. Money beyond all lines is not shown there.
