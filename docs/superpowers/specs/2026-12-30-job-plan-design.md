@@ -1,6 +1,6 @@
 # Job plan and money still to pay: design
 
-Status: draft, awaiting approval. Adds to the [linked client tabs](2026-12-29-linked-client-tabs-design.md) design; everything
+Status: approved 30 December 2026; the People tab was split from the Job plan tab while planning the build. Adds to the [linked client tabs](2026-12-29-linked-client-tabs-design.md) design; everything
 there still holds unless this page says otherwise.
 
 This repository is public. No client names, figures or files belong here. Every example below is made up.
@@ -76,9 +76,11 @@ A red plan line never affects a payment, an account or Money left.
 
 There is room for 1,000 lines. The heading row has filter buttons. A closed project's lines stay, and count until they are Done.
 
-**Above the list:** the total still to pay over all jobs.
+**Above the list:** the total still to pay over all jobs, and how many payments are not in the plan.
 
-**Beside the list, automatic:**
+## The People tab
+
+All automatic. It is a tab of its own because a filter on the Job plan hides whole rows, and would hide lists beside it too.
 
 1. **People:** each name used, with Paid and Still to pay over all jobs. Paid includes payments to them that are in no plan.
 2. **Payments not in the plan:** date, description, client, category, paid to and amount, for clients that have at least one good
@@ -143,7 +145,8 @@ Money left        25,000      Still to pay                80,000
 
 - **Client's tab**, at the top: all of them.
 - **Project Information**: expected profit, still to pay, and free after paying, one column each.
-- **Home**: the client list gets one more column, Short by, filled only when a job is short. A Job plan button joins the others.
+- **Home**: the client list gets one more column, Short by, filled only when a job is short. Job plan and People buttons join
+  the others.
 - **Help**: how to use the plan, with one example.
 
 ## Spent on labour and Spent on material
@@ -162,7 +165,7 @@ These two figures stay in terms of what the client is charged. The Job plan is i
 ## Constraints
 
 - Everything is free. No new Google permission is needed.
-- Formulas do the work, as in the rest of the sheet. The script only gets the new field in the Add payment box and the button.
+- Formulas do the work, as in the rest of the sheet. The script only gets the new field in the Add payment box and the two buttons.
 - Payments stay in one place each. The plan reads the same list of good rows as every other page.
 - A client's tab made from the template by hand, without the script, gets all of this too.
 - The large made-up case (10,505 rows) with 1,000 plan lines must still calculate. Time a saved payment on the test sheet before
