@@ -1184,7 +1184,8 @@ def style(tabs, W, clients):
         ws.conditional_formatting.add(f'{first}:{c}300', FormulaRule(formula=[f'AND(ISNUMBER(${first}),${first}<0)'], fill=paint('EA9999')))
     mark(ws, 'A', 'W', (INFO_HEAD + 1, 300), 'W')
     for r in range(INFO_HEAD + 1, END + 1):
-        ws.cell(r, 25).number_format = PLAIN
+        for c in (22, 25):  # Notes and Phone
+            ws.cell(r, c).number_format = PLAIN
     header(ws, INFO_HEAD - 1, 5, 21), header(ws, INFO_HEAD, last=23), header(ws, INFO_HEAD, 25, 25)
     for c, colour in ((5, 'CFE2F3'), (6, 'B6D7A8'), (7, 'EA9999')):
         for i in (0, 3, 6):
@@ -1519,7 +1520,7 @@ def finish(sheets, extra=()):
     fixed = {HOME, 'Entries', PLAN, PEOPLE, DUE, STATEMENT, BANK, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
     # File > Import can drop the plain text of a blank column, so it is set here too
     words = [('Entries', 1, [1, 11]), (PLAN, PLAN_HEAD, [PLANNED.index('Paid to'), PLANNED.index('Notes')]), (DUE, DUE_HEAD, [DUE_TYPED.index('Notes')]),
-             (INFO, INFO_HEAD, [24]), *((name, HEAD, [start - 1 + LIST.index(h) for start in LISTS[:2] for h in ('Description', 'Paid to')])
+             (INFO, INFO_HEAD, [21, 24]), *((name, HEAD, [start - 1 + LIST.index(h) for start in LISTS[:2] for h in ('Description', 'Paid to')])
                                         for name in sheets if name not in fixed)]
     for name, first, columns in words:
         requests += [{'repeatCell': {'range': area(name, first, None, c, c + 1), 'cell': {'userEnteredFormat': {'numberFormat': {'type': 'TEXT'}}},
