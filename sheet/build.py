@@ -51,7 +51,7 @@ LIST = ['Date', 'Description', 'Category', 'Credit', 'Debit', 'Balance', 'Paid f
 LISTS = (1, 12, 23, 33, 43)  # the first column of each list of a client tab: two typed, each with a Check after it, then three from Entries
 INFO = 'Project Information'
 TEMPLATE = 'Client template'
-HOME, HOME_ID, TAB_ID = 'Home', 1700000001, 'U'  # TAB_ID: a hidden column of Project Information that buttons.gs fills
+HOME, HOME_ID, TAB_ID = 'Home', 1700000001, 'X'  # TAB_ID: a hidden column of Project Information that buttons.gs fills
 HOME_CLIENTS = 100  # projects listed on Home
 HOME_HEAD = 17  # the heading row of that list
 PLAN = 'Job plan'
@@ -204,7 +204,7 @@ def build(case=None):
     # projects, each beside its row in Project Information
     p = lambda c: f"'{INFO}'!${c}${INFO_HEAD}:${c}${END}"
     beside = lambda name, value: block([name], column(name, value, p('A')))
-    typed = '&'.join(p(c) for c in 'ABCDEHKS')
+    typed = '&'.join(p(c) for c in 'ABCDEHKV')
     beside('Project filled', f'IF(LEN(TRIM({typed}))=0,0,1)')
     side = lambda name: f'Workings!${W[name]}$1:${W[name]}${END - INFO_HEAD + 1}'
     no, tab = text(p('A')), text(p('D'))
@@ -351,6 +351,7 @@ def build(case=None):
                          f'IF({w("Payee")}="",IFNA(IF({first}={final},{first},0),0),0))))')
     # a payment of a job that has a plan, on none of its lines
     per_row('Outside', f'IF(({w("Cost")}<>0)*({w("Plan line")}=0)*ISNUMBER(XMATCH({w("Who")},{lines("Line who")})),1,0)')
+    per_row('Outside cost', f'IF({w("Outside")}=1,{w("Cost")},0)')  # apart, because SUMIFS does not take a column of names
 
     line('Line paid', f'ROUND(SUMIF({w("Plan line")},ROW({pl("A")})-{PLAN_HEAD},{w("Cost")}),2)')
     paid_line = aligned('Line paid')
@@ -358,6 +359,23 @@ def build(case=None):
     line('Line left', f'IF({spent_up},0,IF({amount}>{paid_line},ROUND({amount}-{paid_line},2),0))')
     line('Line cost', f'IF({spent_up},{paid_line},IF({amount}>{paid_line},{amount},{paid_line}))')
     line('Line blank', f'IF({amount}="",1,0)')
+    line('Line plan', number(amount))
+    line('Line one', '1')  # summed to count lines: an upload cuts an array of COUNTIF down to one cell
+
+    # a job's figures, beside each project in Party. Blank where they would mislead: no line, or a line with no amount
+    who = side('Party')
+    job = lambda name, value: block([name], column(name, f'IF({who}="","",{value})', who))
+    of_lines = lambda name: f'SUMIF({lines("Line who")},{who},{lines(name)})'
+    of_rows = lambda name: f'SUMIF({w("Who")},{who},{w(name)})'
+    job('Job lines', of_lines('Line one'))
+    job('Job blanks', of_lines('Line blank'))
+    planned = f'{side("Job lines")}>0'
+    job('Job planned', f'IF(({planned})*({side("Job blanks")}=0),ROUND({of_lines("Line plan")},2),"")')
+    job('Job expected', f'IF({planned},ROUND({of_lines("Line cost")}+{of_rows("Outside cost")},2),"")')
+    job('Job still', f'IF({planned},ROUND({of_lines("Line left")},2),"")')
+    fees = '+'.join(f'SUMIF({w("Part")},{who}&"|{name}",{w("Received")})' for name in RECEIPTS[:2])
+    job('Job untaken', f'LET(held,{fees}-{of_rows("Fee")},IF(held>0,ROUND(held,2),0))')
+    job('Job free', f'IF({planned},ROUND({of_rows("Credit")}-{of_rows("Debit")}-{side("Job untaken")}-{side("Job still")},2),"")')
     this_month = 'TODAY()-DAY(TODAY())+1'
     block(['Months'], f'={{"Months";SORT(UNIQUE({{{this_month};IFERROR(FILTER({w("Month")},ISNUMBER({w("Month")})),{this_month})}}),1,FALSE)}}')
     for r in range(2, 200):
@@ -480,15 +498,15 @@ def account_tab(ws, acc, w, about, opening, opening_day, balance):
 
 
 def info_tab(ws, w, side):
-    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', f'T{INFO_HEAD}', 'Categories!C1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
+    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', *(f'{c}{INFO_HEAD}' for c in 'STUW'), 'Categories!C1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
     rows = {'Entries': '(COUNTIF(Entries!M:M,"?*")-1-COUNTIF(Entries!M:M,"OK*"))',
             'client tabs': f'(COUNTIF({w("Tab party")},"#*")-COUNTIF({w("Tab check")},"OK*"))',
-            INFO: f'(COUNTIF(T{INFO_HEAD}:T{END},"?*")-1-COUNTIF(T{INFO_HEAD}:T{END},"OK*"))',
+            INFO: f'(COUNTIF(W{INFO_HEAD}:W{END},"?*")-1-COUNTIF(W{INFO_HEAD}:W{END},"OK*"))',
             'Categories': '(COUNTIF(Categories!C:C,"?*")-1-COUNTIF(Categories!C:C,"OK*"))',
             'Real balance': "(3-COUNTIF('Real balance'!I2:I4,\"OK*\"))"}
     unpaid = f'COUNTIF({w("Tab check")},"{NO_ACCOUNT}")'
     ws['A1'] = 'Project Information'
-    checks = f'T{INFO_HEAD + 1}:T{END}'  # the Check column is far to the right, so the first problem is told at the top
+    checks = f'W{INFO_HEAD + 1}:W{END}'  # the Check column is far to the right, so the first problem is told at the top
     why = f'IFERROR(INDEX(FILTER({checks},{checks}<>"",LEFT({checks},2)<>"OK"),1),"")'
     ws['A2'] = (f'=IF({broken}>0,"Totals are wrong: something was typed over an automatic column. Undo it, or clear those cells below the heading.",'
                 f'IF({"+".join(rows.values())}=0,IF({unpaid}=0,"Every row is OK.","The accounts are not complete. Rows in the client tabs with no Paid from: "&{unpaid}&"."),"Red rows are left out of the totals until they are fixed. Red rows in "&'
@@ -497,9 +515,9 @@ def info_tab(ws, w, side):
         ('All accounts', '=ROUND(SUM(A5:C5),2)'), ('Money left for all clients', f'=ROUND(SUM({w("Credit")})-SUM({w("Debit")}),2)'), ("Firm's own money", '=ROUND(D5-E5,2)')]
     for c, (h, f) in enumerate(top, 1):
         ws.cell(4, c, h), ws.cell(5, c, f)
-    for c, h in ((5, 'Design Fees'), (8, 'Execution Fees'), (11, 'Project Fees'), (14, 'In total')):
+    for c, h in ((5, 'Design Fees'), (8, 'Execution Fees'), (11, 'Project Fees'), (14, 'In total'), (19, PLAN)):
         ws.cell(INFO_HEAD - 1, c, h)
-    for c, h in zip('ABCDEHKS', ['Project No', 'Client Name', 'Status', 'Tab name', 'Quote', 'Quote', 'Quote', 'Notes']):
+    for c, h in zip('ABCDEHKV', ['Project No', 'Client Name', 'Status', 'Tab name', 'Quote', 'Quote', 'Quote', 'Notes']):
         ws[f'{c}{INFO_HEAD}'] = h
     area = lambda c: f'${c}${INFO_HEAD}:${c}${END}'
     shown = f'({side("Project filled")}=1)*({side("Project problem")}="")'
@@ -516,7 +534,13 @@ def info_tab(ws, w, side):
                     ('Q', 'Margin so far', f'SUMIF({w("Who")},{who},{w("Margin")})'),
                     ('R', 'Fee taken', f'SUMIF({w("Who")},{who},{w("Fee")})')):
         ws[f'{c}{INFO_HEAD}'] = each(h, f)
-    ws[f'T{INFO_HEAD}'] = column('Check', f'IF({side("Project filled")}=0,,IF({side("Project problem")}<>"",{side("Project problem")},'
+    job = lambda name: f'XLOOKUP({who},{w("Party")},{w(name)},"")'
+    quote, cost = number(area('K')), job('Job expected')
+    for c, h, test, value in (('S', 'Expected profit', f'({quote}>0)*ISNUMBER({cost})', f'ROUND({quote}-{cost},2)'),
+                              ('T', 'Still to pay', f'ISNUMBER({job("Job still")})', job('Job still')),
+                              ('U', 'Free after paying', f'ISNUMBER({job("Job free")})', job('Job free'))):
+        ws[f'{c}{INFO_HEAD}'] = column(h, f'IF({shown},IF({test},{value},""),)', area('A'))
+    ws[f'W{INFO_HEAD}'] = column('Check', f'IF({side("Project filled")}=0,,IF({side("Project problem")}<>"",{side("Project problem")},'
                                  f'IF({side("Tab problem")}<>"",{side("Tab problem")},"OK")))', area('A'))
 
 
@@ -598,6 +622,23 @@ def client_tab(ws, w, about, group, paid):
         ws[f'G{r}'], ws[f'H{r}'] = h, show(mine(what))
     for c, h in zip('LMNO', ['Instalments', 'Description', 'For', 'Amount']):
         ws[f'{c}5'] = h
+    # the job's figures, worked out in Workings. Blank there stays blank here
+    job = lambda name: about(who, name)
+    quote = about(who, 'Project quote', '0')
+    ws['I5'], ws['J5'] = PLAN, 'Amount'
+    for r, h in enumerate(['Planned cost', 'Expected cost', 'Planned profit', 'Expected profit', 'Expected profit with fees', 'Still to pay', 'Fees not taken yet'], 6):
+        ws[f'I{r}'] = h
+    cell = lambda value: f'=IF({known},{value},"")'
+    ws['J6'], ws['J7'], ws['J11'], ws['J12'] = (cell(job(f'Job {n}')) for n in ('planned', 'expected', 'still', 'untaken'))
+    for r, name in ((8, 'Job planned'), (9, 'Job expected')):
+        ws[f'J{r}'] = cell(f'LET(q,{quote},cost,{job(name)},IF((q>0)*ISNUMBER(cost),ROUND(q-cost,2),""))')
+    ws['J10'] = cell(f'IF(ISNUMBER(J9),ROUND(J9+{about(who, "Design quote", "0")}+{about(who, "Execution quote", "0")},2),"")')
+    free = job('Job free')  # "" without a plan, or without a project: never below 0
+    ws['I13'] = f'=LET(free,{free},IF(AND(ISNUMBER(free),free<0),"Short by","Free after paying"))'
+    ws['J13'] = f'=LET(free,{free},IF(ISNUMBER(free),ABS(free),""))'
+    blanks = job('Job blanks')
+    note = f'IF({blanks}=0,"","Plan amounts are missing on "&{blanks}&IF({blanks}=1," line"," lines")&", so the real profit and free money will be lower.")'
+    ws['I4'] = cell(f'IF({job("Job lines")}=0,"No job plan yet.",TEXTJOIN(" ",TRUE,IF({quote}>0,"","Add the project quote in {INFO}."),{note}))')
     this = f'(LEN($B$3)>0)*({w("Who")}={who})'
     ws['L6'] = '=ARRAYFORMULA(IFERROR(' + by_date([w('Date'), w('Description'), w('Category'), w('Credit')], w, this, f'{w("Group")}="Client receipt"',
                                                   f'{w("Credit")}>0', latest=8) + ',""))'
@@ -782,7 +823,7 @@ def style(tabs, W, clients):
     rows = range(HEAD + 1, END + 1)
     for name in clients:
         ws = tabs[name]
-        size = (13, 28, 20, 14, 14, 15, 18, 14, 18, 36)
+        size = (13, 28, 20, 14, 14, 15, 18, 14, 24, 36)
         widths(ws, *size, 3, *size, 3, *size[:9], 3, *size[:9], 3, *size[:9])
         titles = [f'{letter(start)}1' for start in LISTS]
         for n, a in enumerate(titles):
@@ -791,7 +832,7 @@ def style(tabs, W, clients):
         title(ws, *titles)
         ws['A3'].font, ws['B3'].font, ws['B3'].fill, ws['C3'].font = bold, bold, fill(TYPED), soft
         pick(ws, 'B3', projects, f'Add the project in {INFO} first.')
-        header(ws, 5, 2, 8), header(ws, 5, 12, 15)
+        header(ws, 5, 2, 10), header(ws, 5, 12, 15)
         ws['P5'].font = soft
         body(ws, range(6, 10), range(2, 9), {c: MONEY for c in (4, 5, 6, 8)})
         for r in range(6, 10):
@@ -801,6 +842,10 @@ def style(tabs, W, clients):
             ws[cell].font = bold
         ws.conditional_formatting.add('H6', FormulaRule(formula=['AND(ISNUMBER($H$6),$H$6<0)'], fill=red))
         body(ws, range(6, 14), range(12, 16), {12: DAY, 15: MONEY})
+        body(ws, range(6, 14), range(9, 11), {10: MONEY})
+        ws['I13'].font = ws['J13'].font = bold
+        ws.conditional_formatting.add('I13:J13', FormulaRule(formula=['$I$13="Short by"'], fill=red))
+        ws.conditional_formatting.add('I4', FormulaRule(formula=['ISNUMBER(SEARCH("missing",$I$4))'], fill=amber))
         body(ws, [10], range(7, 9), {8: MONEY})
         for n, start in enumerate(LISTS):
             ws[f'{letter(start)}{HEAD - 1}'].font = bold
@@ -842,16 +887,18 @@ def style(tabs, W, clients):
     ws = tabs[INFO]
     title(ws, 'A1')
     ws.sheet_view.showGridLines = False
-    widths(ws, 17, 26, 17, 22, 17, *[16] * 13, 26, 52)
+    widths(ws, 17, 26, 17, 22, 17, *[16] * 16, 26, 52)
     header(ws, 4, last=6)
     body(ws, [5], range(1, 7), {c: MONEY for c in range(1, 7)})
     for c in 'ABCDEF':
         ws[f'{c}5'].font = bold
-    body(ws, range(INFO_HEAD + 1, 301), range(1, 21), {c: MONEY for c in range(5, 19)}, (1, 2, 3, 4, 5, 8, 11, 19))
+    body(ws, range(INFO_HEAD + 1, 301), range(1, 24), {c: MONEY for c in range(5, 22)}, (1, 2, 3, 4, 5, 8, 11, 22))
     pick(ws, f'C{INFO_HEAD + 1}:C300', 'Lists!$E$2:$E$3', 'Choose Active or Closed.')
-    ws.conditional_formatting.add(f'P{INFO_HEAD + 1}:P300', FormulaRule(formula=[f'AND(ISNUMBER($P{INFO_HEAD + 1}),$P{INFO_HEAD + 1}<0)'], fill=paint('EA9999')))
-    mark(ws, 'A', 'T', (INFO_HEAD + 1, 300), 'T')
-    header(ws, INFO_HEAD - 1, 5, 18), header(ws, INFO_HEAD, last=20)
+    for c in 'PU':  # money left, and free after paying
+        first = f'{c}{INFO_HEAD + 1}'
+        ws.conditional_formatting.add(f'{first}:{c}300', FormulaRule(formula=[f'AND(ISNUMBER(${first}),${first}<0)'], fill=paint('EA9999')))
+    mark(ws, 'A', 'W', (INFO_HEAD + 1, 300), 'W')
+    header(ws, INFO_HEAD - 1, 5, 21), header(ws, INFO_HEAD, last=23)
     for c, colour in ((5, 'CFE2F3'), (6, 'B6D7A8'), (7, 'EA9999')):
         for i in (0, 3, 6):
             header(ws, INFO_HEAD, c + i, c + i, colour)
@@ -957,7 +1004,7 @@ def test_tab(ws, case, W):
             ok_rows(name, name, in_list(n, 'Check'), HEAD + 1, results)
     for (name, value), c in zip(at['top'].items(), 'ABCDEF'):
         check(name, value, f"'{INFO}'!{c}5")
-    ok_rows(INFO, INFO, 'T', INFO_HEAD + 1, at['projectRows'])
+    ok_rows(INFO, INFO, 'W', INFO_HEAD + 1, at['projectRows'])
     columns = dict(design='F', execution='I', project='L', designLeft='G', executionLeft='J', projectLeft='M',
                    received='N', toCome='O', left='P', margin='Q', fee='R')
     for number_, page in at['projects'].items():
@@ -995,6 +1042,21 @@ def test_tab(ws, case, W):
                 check(f'{PLAN} row {r} {name} blank', 1, f'IF({cell(c)}="",1,0)', f'={cell(c)}')
             else:
                 check(f'{PLAN} row {r} {name}', line[name], cell(c))
+    def shows(what, value, cell):
+        if value is None:
+            check(f'{what} blank', 1, f'IF({cell}="",1,0)', f'={cell}')
+        else:
+            check(what, value, cell)
+    numbers = {row.get('Tab name'): str(row.get('Project No')) for row in case['projects']}
+    for name in at['tabs']:
+        no, t = numbers[name], f'{quoted(name)}!'
+        for r, (key_, value) in enumerate(at['jobs'][no].items(), 6):
+            # J13 shows what a job is short by as an amount above zero
+            shows(f'{name} {key_}', value, f'IF({t}I13="Short by",-{t}J13,{t}J13)' if key_ == 'free' else f'{t}J{r}')
+        check(f'{name} job message', 1, f'IF({t}I4="{at["notes"][no]}",1,0)', f'={t}I4')
+    for number_, page in at['jobs'].items():
+        for key_, c in (('expectedProfit', 'S'), ('still', 'T'), ('free', 'U')):
+            shows(f'{number_} {key_}', page[key_], f"INDEX('{INFO}'!{c}{INFO_HEAD}:{c}{END},XMATCH(\"{number_}\",ARRAYFORMULA('{INFO}'!A{INFO_HEAD}:A{END}&\"\")))")
     of = lambda name: f'Workings!{W[name]}:{W[name]}'
     check('Payments not in the plan', at['outside']['count'], f'COUNTIF({of("Outside")},1)')
     check('Amount not in the plan', at['outside']['amount'], f'SUMIF({of("Outside")},1,{of("Cost")})')
@@ -1049,7 +1111,7 @@ def finish(sheets, extra=()):
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
               area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
-              *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 18), (19, 20))),
+              *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 21), (22, 23))),
               *(area(name) for name in (*ACCOUNTS, 'Help', 'Workings', 'Lists'))]
     protect = [{'range': r} for r in locked] + [{'range': area('Monthly'), 'unprotectedRanges': [area('Monthly', 3, 4, 1, 2)]}]
     for name in sheets:
@@ -1069,7 +1131,7 @@ def home(sheets):
     info, first, last = sheets[INFO][0], HOME_HEAD + 1, HOME_HEAD + HOME_CLIENTS
     requests = [{'deleteSheet': {'sheetId': sheets[HOME][0]}}] if HOME in sheets else []
     requests.append({'addSheet': {'properties': {'sheetId': HOME_ID, 'title': HOME, 'index': 0, 'tabColorStyle': {'rgbColor': rgb('1F5F68')},
-                                                 'gridProperties': {'rowCount': last, 'columnCount': 7, 'hideGridlines': True}}}})
+                                                 'gridProperties': {'rowCount': last, 'columnCount': 9, 'hideGridlines': True}}}})
 
     def area(a, b, c, d):  # rows and columns counted from 1, both ends included
         return dict(sheetId=HOME_ID, startRowIndex=a - 1, endRowIndex=b, startColumnIndex=c - 1, endColumnIndex=d)
@@ -1100,9 +1162,9 @@ def home(sheets):
     money = ('NUMBER', MONEY)
     requests.append({'repeatCell': {'range': {'sheetId': HOME_ID}, 'fields': 'userEnteredFormat', 'cell': {'userEnteredFormat': {
         'textFormat': {'fontFamily': 'Calibri', 'fontSize': 12, 'foregroundColor': rgb('1F2933')}, 'verticalAlignment': 'MIDDLE', 'wrapStrategy': 'WRAP'}}}})
-    join(2, 2, 2, 6), join(3, 3, 2, 6)
+    join(2, 2, 2, 8), join(3, 3, 2, 8)
     values[2, 2], values[3, 2] = 'Tally', f"='{INFO}'!A2"
-    look(area(2, 2, 2, 6), fontSize=24, bold=True), look(area(3, 3, 2, 6), fill='F4F6F7')
+    look(area(2, 2, 2, 8), fontSize=24, bold=True), look(area(3, 3, 2, 8), fill='F4F6F7')
     for c, label, source, colour in ((2, 'Current account (bank)', 'A', 'E3EEF6'), (4, 'Savings', 'B', 'E5F1E6'), (6, 'Cash', 'C', 'F8EEDC')):
         values[5, c], values[6, c] = label, f"='{INFO}'!{source}5"
         look(area(5, 6, c, c), fill=colour, align='CENTER')
@@ -1116,25 +1178,27 @@ def home(sheets):
     for c, title, value in (
             (2, 'Client', f'=IF({of("B")}="","",IF(({of(TAB_ID)}<>"")*({of("D")}<>""),HYPERLINK("#gid="&{of(TAB_ID)},{of("B")}&""),{of("B")}&""))'),
             (4, 'Money left', f'=IF({of("B")}="","",{of("P")})'),
-            (6, 'Balance to come', f'=IF({of("B")}="","",{of("O")})')):
+            (6, 'Balance to come', f'=IF({of("B")}="","",{of("O")})'),
+            (8, 'Short by', f'=IF({of("B")}="","",IF(N({of("U")})<0,-{of("U")},""))')):
         values[HOME_HEAD, c] = title
         requests.append({'repeatCell': {'range': area(first, last, c, c), 'cell': typed(value), 'fields': 'userEnteredValue'}})  # relative rows move down
     requests.append({'updateCells': {'start': {'sheetId': HOME_ID, 'rowIndex': 0, 'columnIndex': 0}, 'fields': 'userEnteredValue',
-                                     'rows': [{'values': [typed(values[r, c]) if (r, c) in values else {} for c in range(1, 8)]} for r in range(1, first)]}})
-    look(area(HOME_HEAD, HOME_HEAD, 2, 6), fill='1F5F68', colour='FFFFFF', bold=True)
-    look(area(first, last, 4, 6), number=money), look(area(HOME_HEAD, last, 4, 6), align='RIGHT')
+                                     'rows': [{'values': [typed(values[r, c]) if (r, c) in values else {} for c in range(1, 10)]} for r in range(1, first)]}})
+    look(area(HOME_HEAD, HOME_HEAD, 2, 8), fill='1F5F68', colour='FFFFFF', bold=True)
+    look(area(first, last, 4, 8), number=money), look(area(HOME_HEAD, last, 4, 8), align='RIGHT')
 
     def size(dimension, start, end, pixels):
         requests.append({'updateDimensionProperties': {'range': {'sheetId': HOME_ID, 'dimension': dimension, 'startIndex': start, 'endIndex': end},
                                                        'properties': {'pixelSize': pixels}, 'fields': 'pixelSize'}})
-    for c, pixels in enumerate((24, 240, 20, 240, 20, 240, 24)):
+    for c, pixels in enumerate((24, 240, 20, 240, 20, 240, 20, 160, 24)):
         size('COLUMNS', c, c + 1, pixels)
     size('ROWS', 0, last, 34)
     for r, pixels in {1: 12, 2: 48, 3: 44, 4: 12, 5: 34, 6: 60, 7: 10, 8: 24, 9: 30, 10: 20, 11: 66, 12: 66, 13: 42, 14: 42, 15: 42, 16: 20}.items():
         size('ROWS', r - 1, r, pixels)
     size('ROWS', first - 1, last, 40)  # a client's name can take two lines
 
-    for where, formula in ((area(3, 3, 2, 6), '=LEFT($B$3,5)<>"Every"'), (area(first, last, 4, 6), f'=AND(ISNUMBER(D{first}),D{first}<0)'),
+    for where, formula in ((area(3, 3, 2, 8), '=LEFT($B$3,5)<>"Every"'), (area(first, last, 4, 6), f'=AND(ISNUMBER(D{first}),D{first}<0)'),
+                           (area(first, last, 8, 8), f'=ISNUMBER(H{first})'),
                            (area(6, 6, 2, 6), '=AND(ISNUMBER(B6),B6<0)'), (area(9, 9, 2, 6), '=AND(ISNUMBER(B9),B9<0)')):
         requests.append({'addConditionalFormatRule': {'index': 0, 'rule': {'ranges': [where], 'booleanRule': {
             'condition': {'type': 'CUSTOM_FORMULA', 'values': [{'userEnteredValue': formula}]}, 'format': {'backgroundColor': rgb('F4C7C3')}}}}})

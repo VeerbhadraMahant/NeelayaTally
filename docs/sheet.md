@@ -18,7 +18,7 @@ sheet designs. The sheet itself is never committed here.
    Then add the first tab, Home: `python sheet/build.py home ids.json` prints its changes, sent the same way as step 3. It needs
    only the ids from step 3, so it also works on a sheet already in use. If that sheet has a Home tab, list it in `ids.json`
    too: it is replaced (finish any save that is waiting on it first; what is typed in its boxes is lost), and no other tab's
-   data is touched. Home takes column U of Project Information for the tab ids, under the heading `Tab id` in row 8, so on a
+   data is touched. Home takes column X of Project Information for the tab ids, under the heading `Tab id` in row 8, so on a
    sheet that never had Home check that the column is empty. A sheet in use keeps its old Help text.
    Reload the sheet. A `Tally` menu appears beside Help; choose Tally > Set up buttons. It puts the buttons on Home and a
    New client button on Project Information (where the old tick box was). It can be run again at any time.

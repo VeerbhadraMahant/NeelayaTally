@@ -56,8 +56,8 @@ entries.data[0].splice(0, 3, 'Date', 'Description', 'Client');
 entries.data.forEach(r => { r[11] = 'OK'; }); // the Check formula
 entries.rules['2,3'] = list(['P01 Sample', '']);
 entries.rules['2,4'] = list(['Plywood']);
-const info = Sheet('Project Information', 14, 21);
-info.data[7][20] = 'Tab id';
+const info = Sheet('Project Information', 14, 24);
+info.data[7][23] = 'Tab id';
 info.data[2][0] = 'New Client'; // as the master has it, with a capital C
 const sheets = [entries, info, Sheet('Home', 20, 7), Sheet('Client template', 20, 9)];
 const book = {
@@ -170,7 +170,7 @@ const insert = book.insertSheet;
 book.insertSheet = n => { wrote = true; return watched(insert(n)); };
 assert.ok(run.createClient('Read First').made);
 const first = info.data.find(r => r[1] === 'Read First');
-assert.equal(first[20], book.getSheetByName(first[3]).getSheetId()); // linked
+assert.equal(first[23], book.getSheetByName(first[3]).getSheetId()); // linked
 real.forEach(([s, getRange]) => { s.getRange = getRange; });
 book.insertSheet = insert;
 

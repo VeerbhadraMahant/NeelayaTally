@@ -128,10 +128,17 @@ def job_lines(plan, known, ledger):
         elif m['client'] in planned_jobs:
             outside.append(m)
     cost = 0
+    jobs = {who: dict(blanks=0, planned=0, cost=sum(m['cost'] for m in outside if m['client'] == who), still=0) for who in planned_jobs}
     for one in good:
         plan_, paid = one['plan'], one['paid']
         spent_up = one['done'] or plan_ is None
-        cost += paid if spent_up else max(plan_, paid)
+        line_cost = paid if spent_up else max(plan_, paid)
+        cost += line_cost
+        job = jobs[one['who']]
+        job['blanks'] += plan_ is None
+        job['planned'] += plan_ or 0
+        job['cost'] += line_cost
+        job['still'] += 0 if spent_up else max(0, plan_ - paid)
         one['at'].update(paid=rupees(paid), left=rupees(0 if spent_up else max(0, plan_ - paid)),
                          over=rupees(paid - plan_) if plan_ is not None and paid > plan_ else None)
     for line in lines:
@@ -142,7 +149,7 @@ def job_lines(plan, known, ledger):
         assert sum(one['paid'] for one in good if one['who'] == who) + sum(m['cost'] for m in outside if m['client'] == who) \
             == sum(m['cost'] for m in ledger if m['client'] == who)
     return dict(plan=lines, outside=dict(count=len(outside), amount=rupees(sum(m['cost'] for m in outside))),
-                planCost=rupees(cost), planBlank=sum(one['plan'] is None for one in good))
+                planCost=rupees(cost), jobs=jobs, planBlank=sum(one['plan'] is None for one in good))
 
 
 def solve(name, entries, tabs, projects, real, month, plan=()):
@@ -215,6 +222,26 @@ def solve(name, entries, tabs, projects, real, month, plan=()):
             left=total(mine, lambda m: m['credit'] - m['debit']), margin=total(mine, lambda m: m['margin']),
             fee=total([m for m in mine if m['category'] == FEE], lambda m: m['debit'] - m['credit'])).items()}
 
+    # a job's figures, in the order the client's tab shows them. None where the page is blank
+    by_job, jobs, notes = planning.pop('jobs'), {}, {}
+    money = lambda p: None if p is None else rupees(p)
+    for no in known:
+        mine, job = [m for m in ledger if m['client'] == no], by_job.get(no)
+        design, execution, project = (paise(info[no].get(r.split()[0])) for r in RECEIPTS)
+        held = sum(m['credit'] - m['debit'] for m in mine if m['category'] in RECEIPTS[:2]) - sum(m['debit'] - m['credit'] for m in mine if m['category'] == FEE)
+        untaken = max(0, held)
+        planned = None if not job or job['blanks'] else job['planned']
+        expected, still = (job['cost'], job['still']) if job else (None, None)
+        profit, real_profit = (project - x if project and x is not None else None for x in (planned, expected))
+        with_fees = None if real_profit is None else real_profit + design + execution
+        free = sum(m['credit'] - m['debit'] for m in mine) - untaken - still if job else None
+        jobs[str(info[no]['Project No'])] = dict(zip(('planned', 'expected', 'plannedProfit', 'expectedProfit', 'withFees', 'still', 'untaken', 'free'),
+                                                     map(money, (planned, expected, profit, real_profit, with_fees, still, untaken, free))))
+        says = [] if project else ['Add the project quote in Project Information.']
+        if job and job['blanks']:
+            says.append(f"Plan amounts are missing on {job['blanks']} line{'' if job['blanks'] == 1 else 's'}, so the real profit and free money will be lower.")
+        notes[str(info[no]['Project No'])] = ' '.join(says) if job else 'No job plan yet.'
+
     def running_sum(moves):
         so_far = out = 0
         for m in moves:
@@ -258,7 +285,7 @@ def solve(name, entries, tabs, projects, real, month, plan=()):
     moved_in_tabs = [m for m in tab_moves if m['out'] or m['into']]
     everything, clients = sum(paise(a['now']) for a in accounts.values()), sum(paise(p['left']) for p in pages.values())
     return dict(name=name, entries=entries, tabs=tabs, projects=projects, real=real, month=month, plan=list(plan), expected=dict(
-        **planning,
+        **planning, jobs=jobs, notes=notes,
         entries=states, tabRows=tab_rows, projectRows=project_rows, projects={info[no]['Project No']: page for no, page in pages.items()},
         tabs=tab_pages, accounts=accounts, trend=trend, categories={c: v for c, v in categories.items() if v},
         top={**{f'{a} balance now': accounts[a]['now'] for a in ACCOUNTS}, 'All accounts': rupees(everything),
@@ -420,6 +447,10 @@ def job_plan():
     assert [l['left'] for l in at['plan']] == [40000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None]
     assert at['outside'] == dict(count=3, amount=1900)  # 700 Hardware could be either line; 900 salary; Shop Three. J3 has no plan
     assert [at['projects'][j]['left'] for j in ('J1', 'J2', 'J3')] == [25000, 23100, -500]
+    jobs = {no: tuple(at['jobs'][no].values()) for no in ('J1', 'J2', 'J3')}
+    assert jobs['J1'] == (250000, 255000, 50000, 45000, 115000, 80000, 0, -55000)
+    assert jobs['J2'] == (None, 76400, None, 23600, 33600, 44500, 6000, -27400)  # a plan amount is missing
+    assert jobs['J3'] == (None, None, None, None, None, None, 0, None)
     without = solve('Job plan', entries, tabs, projects, real, '2026-12')['expected']
     assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a plan changes no money
     return case
@@ -557,7 +588,7 @@ if __name__ == '__main__':
              job_plan()]
     one, other = (c['expected'] for c in cases[2:4])
     assert one['top'] == other['top'] and one['projects'] == other['projects'] and one['trend'] == other['trend']
-    assert one['plan'] == other['plan']
+    assert one['plan'] == other['plan'] and one['jobs'] == other['jobs']
     assert any((line['paid'] or 0) < 0 for line in one['plan'])
     spent = lambda at: {tab: (p['labourSpent'], p['materialSpent']) for tab, p in at['tabs'].items()}
     assert spent(one) == spent(other)  # typed in Entries with the same Part, a part's spending must not change
