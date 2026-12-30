@@ -5,7 +5,7 @@ A small script puts buttons on the Home tab that add a payment, make a new clien
 The buttons are for a computer: they do not work in the Sheets phone app, and only someone signed in to Google can use them.
 The design is [linked client tabs](superpowers/specs/2026-12-29-linked-client-tabs-design.md). It replaces the two earlier
 sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) design and
-[payments due, statement, limits, site entry](superpowers/specs/2026-12-31-due-site-bank-design.md) add to it. The sheet itself is never committed here.
+[payments due, statement, limits, site entry and bank check](superpowers/specs/2026-12-31-due-site-bank-design.md) add to it. The sheet itself is never committed here.
 
 ## Make a new master
 
@@ -46,7 +46,7 @@ After any change to `sheet/`, do this for all eight cases: 0 (one example of eac
 1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries), 4 (10,505 rows and 990 plan lines), 5 (Part and Material amount), 6 (Job plan) and 7 (Payments due). Case 4 needs a few seconds to
 calculate after the upload; read it again if it shows differences at first.
 
-`node sheet/check.mjs` runs the script's code (saving, new client, site payments) against a stand-in for Google Sheets.
+`node sheet/check.mjs` runs the script's code (saving, new client, site payments, bank check) against a stand-in for Google Sheets.
 [The hand-typed test cases](sheet-test-cases.md) cover what those cannot: the buttons, and typing the way the client does.
 
 The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUTTONS` in `build.py`, run
@@ -74,6 +74,8 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
   payee, account, note or description; keep it that way. The PDF is made by hand, from columns A to D.
 - Answers of the site form wait in the tab `Site`. Add site payments saves them through the same code as Add payment, and marks
   each in that tab's Status column, under the same lock, so two people cannot add one twice.
+- Bank check holds a pasted bank statement. The button writes a result beside each line and lists the account's rows the bank
+  does not have, from the rows the Current or Savings tab shows. It changes no other tab.
 - A row typed in Entries for a client also shows on the client's tab in "Labour and execution from Entries" or "Material
   from Entries". Part (column J) decides which; blank follows the category's group. Both divides it: Material amount (column
   K) goes to the material list and the rest to the labour list. The accounts count the payment once.

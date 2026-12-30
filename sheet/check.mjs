@@ -12,7 +12,7 @@ function Sheet(name, rows, cols) {
     name, data, rules, images, notes, active: false,
     getName: () => name, getMaxRows: () => data.length, getMaxColumns: () => data[0].length,
     insertColumnAfter: () => data.forEach(r => r.push('')),
-    getIndex: () => 1, getSheetId: () => name.length,
+    insertRowsAfter: (after, n) => data.push(...Array.from({ length: n }, () => Array(data[0].length).fill(''))), getIndex: () => 1, getSheetId: () => name.length,
     activate: () => { sheet.active = true; }, setRowHeight: () => {}, getProtections: () => [],
     getImages: () => [...images],
     insertImage: (blob, column, row) => {
@@ -88,7 +88,7 @@ const google = {
   HtmlService: { createHtmlOutput: html => { page = html; const o = { setWidth: () => o, setHeight: () => o }; return o; } },
 };
 const names = ['savePayment', 'paymentChoices', 'createClient', 'clientTabs', 'openClient', 'setupButtons', 'showAddPayment', 'showNewClient', 'showOpenClient', 'IMAGES',
-  'showSitePayments', 'nextSitePayment', 'saveSitePayment', 'skipSitePayment'];
+  'showSitePayments', 'nextSitePayment', 'saveSitePayment', 'skipSitePayment', 'matchBank', 'checkBank'];
 const run = new Function(...Object.keys(google), read('images.gs') + read('buttons.gs') + `\nreturn { ${names} };`)(...Object.values(google));
 
 const form = (more = {}) => ({ id: 'a', date: '2026-12-05', way: 'Money in', amount: '30,000', account: 'Current', what: 'Advance', client: 'P01 Sample', category: 'Design fee', into: '', charged: '', ...more });
@@ -198,8 +198,8 @@ assert.ok(run.createClient('Rolled Back').made);
 run.setupButtons();
 run.setupButtons();
 const home = book.getSheetByName('Home');
-assert.equal(home.images.length, run.IMAGES.length);
-assert.ok(['showSitePayments', 'goJobPlan', 'goPeople', 'goDue', 'goStatement'].every(f => run.IMAGES.some(i => i.run === f)));
+assert.equal(home.images.length, run.IMAGES.length - 1); // Check the statement is on its own tab
+assert.ok(['showSitePayments', 'goBankCheck', 'goJobPlan', 'goPeople', 'goDue', 'goStatement'].every(f => run.IMAGES.some(i => i.run === f)));
 assert.ok(home.images.every(i => i.title && i.script));
 assert.equal(info.images.length, 1);
 assert.equal(info.data[2][0], '');
@@ -261,6 +261,49 @@ assert.deepEqual([filled(), site.data[3][10]], [2, '']);
 run.skipSitePayment(4);
 assert.equal(site.data[3][10], 'Skipped');
 assert.equal(run.nextSitePayment(), null);
+
+// the bank check: matching
+const day = (d, out = 100, into = 0) => ({ day: d, out, in: into });
+assert.deepEqual(run.matchBank([day(10)], [day(10)]), [0]);
+assert.deepEqual(run.matchBank([day(10)], [day(15)]), [0]);
+assert.deepEqual(run.matchBank([day(10)], [day(16)]), [-1]);
+assert.deepEqual(run.matchBank([day(10)], [day(10, 0, 100)]), [-1]);
+assert.deepEqual(run.matchBank([day(10), day(10)], [day(10)]), [0, -1]);
+assert.deepEqual(run.matchBank([day(3), day(5)], [day(1), day(4)]), [1, 0]);
+assert.deepEqual(run.matchBank([day(5), day(3)], [day(1), day(4)]), [0, 1]); // a statement with the newest first
+
+// the bank check: the tab
+const on = d => new Date(`2026-12-${d}T00:00:00Z`);
+const current = Sheet('Current', 20, 7), bank = Sheet('Bank check', 14, 10);
+sheets.push(current, bank);
+current.data.splice(5, 8, [on('01'), 'Brought Forward', '', 150000], [on('05'), 'Ply', 500, ''], [on('05'), 'Advance', '', 150000],
+  [on('06'), 'Glue', 20, ''], [on('07'), '=Sand', 900, ''], [on('08'), 'Paint', 40, ''], [on('08'), 'Tiles', 60, ''], [on('30'), 'Later', 5, '']);
+const pasted = [
+  [on('05'), 'a', 500, ''], ['05/12/2026', 'b', '', '1,50,000.00'], ['08-12-2026', 'c', '20.00', '0.00'], ['08/12/26', 'd', 33, ''],
+  ['08-Dec-2026', 'e', '40', ''], ['31/02/2026', 'f', 5, ''], ['08/12/2026', 'g', 'abc', ''], ['', '', '', ''], ['05/12/2026', 'h', 500, ''],
+];
+pasted.forEach((r, i) => bank.data[5 + i].splice(0, 4, ...r));
+told = null;
+run.checkBank();
+assert.match(told, /Current or Savings/);
+bank.data[2][1] = 'Current';
+run.checkBank();
+const results = () => bank.data.slice(5, 14).map(r => r[4]);
+assert.deepEqual(results(), ['Found: 05-Dec-2026 Ply', 'Found: 05-Dec-2026 Advance', 'Found, but the date is 2 days away', 'Not in the sheet',
+  'Found: 08-Dec-2026 Paint', 'Cannot read this line.', 'Cannot read this line.', '', 'Not in the sheet']);
+const listed = () => bank.data.slice(5).map(r => r.slice(6, 10)).filter(r => r.some(v => v !== ''));
+assert.deepEqual(listed(), [[on('07'), '=Sand', 900, ''], [on('08'), 'Tiles', 60, '']]);
+assert.deepEqual(bank.data.slice(5, 14).map(r => r.slice(0, 4)), pasted);
+// a second press replaces the old results
+bank.data.slice(6, 14).forEach(r => r.fill('', 0, 4));
+run.checkBank();
+assert.deepEqual(results(), ['Found: 05-Dec-2026 Ply', '', '', '', '', '', '', '', '']);
+assert.deepEqual(listed(), [[on('05'), 'Advance', '', 150000]]);
+// more rows missing at the bank than the tab has rows for
+current.data.splice(6, 14, ...Array.from({ length: 14 }, () => [on('05'), 'Small', 1, '']));
+run.checkBank();
+assert.equal(listed().length, 14);
+assert.equal(bank.data.length, 19);
 
 // each box's page script is at least valid JavaScript, and every id it asks for is in the page
 for (const show of [run.showAddPayment, run.showNewClient, run.showOpenClient, run.showSitePayments]) {

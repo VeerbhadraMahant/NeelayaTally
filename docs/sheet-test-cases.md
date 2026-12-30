@@ -203,6 +203,18 @@ Start: a fresh copy with Home and the script, a client with a tab, and the form 
 | L2.6 | Press Skip | "Skipped. No answer is left to add." Site says `Skipped`, and Cash has not changed for it |
 | L2.7 | Clear the Status of the first answer, open the box in two browsers, press Save in one, then in the other | One new row. The second says it was already added |
 
+## M2. Bank check
+
+Start: a copy with the script and a few rows in Current, one of them on 5-Dec-2026 for 500 out.
+
+| Step | Do | Expect |
+|---|---|---|
+| M2.1 | On Bank check press Check the statement with B3 empty | "Choose Current or Savings in B3 first." |
+| M2.2 | Choose Current. Paste from row 6: 05/12/2026, anything, 500, blank; the same line again; 31/02/2026, anything, 5, blank | "Found: 05-Dec-2026 ...", "Not in the sheet", "Cannot read this line." |
+| M2.3 | Type a deposit of an amount the sheet has, three days later than its row, as `1,50,000.00` | "Found, but the date is 3 days away" |
+| M2.4 | Look at G to J | The rows of Current between the first and last date that no line matched, and no opening line |
+| M2.5 | Delete the lines from row 7 down, press again | Only one result, and the list on the right is new. No balance and no other tab has changed |
+
 ## N. Monthly limits
 
 Start: a fresh copy with Home, and a client. "This month" is the month of the test.

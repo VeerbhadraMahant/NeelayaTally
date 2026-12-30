@@ -1,5 +1,6 @@
 /**
- * The buttons on Home and the Tally menu: add a payment, add the site's payments, a new client, open a client, open a tab.
+ * The buttons on Home and the Tally menu: add a payment, add the site's payments, a new client, open a client, open a tab,
+ * and the check of a bank statement.
  * Goes in the sheet's script together with images.gs. Google asks each person once to allow it, and it runs only for people
  * signed in, on a computer. The rest of the sheet is formulas and works without this script.
  * shortcut: Google stops a run after 30 seconds if the sheet is still calculating (seen on a fresh copy). The box says to
@@ -8,7 +9,7 @@
  * @OnlyCurrentDoc
  */
 const INFO = 'Project Information', TEMPLATE = 'Client template', HOME = 'Home', ENTRIES = 'Entries', HEAD = 8;
-const SITE = 'Site';
+const SITE = 'Site', BANK = 'Bank check';
 const NO_SITE = 'There is no Site tab yet. Help says how to make the form.';
 const TYPED = [0, 1, 2, 3, 4, 7, 10, 21, 24]; // the columns people fill in: number, name, status, tab, three quotes, notes, phone
 const ACCOUNTS = ['Current', 'Savings', 'Cash'];
@@ -34,7 +35,14 @@ function setupButtons() {
   const book = SpreadsheetApp.getActive(), home = book.getSheetByName(HOME), info = book.getSheetByName(INFO);
   if (!home || !info) return SpreadsheetApp.getUi().alert('The tab ' + (home ? INFO : HOME) + ' is missing, so no buttons were added.');
   [home, info].forEach(s => s.getImages().filter(i => i.getAltTextDescription().startsWith(MARK)).forEach(i => i.remove()));
-  IMAGES.forEach(b => button(home, b, b.column, b.row, b.width, b.height));
+  IMAGES.filter(b => b.run !== 'checkBank').forEach(b => button(home, b, b.column, b.row, b.width, b.height));
+  const bank = book.getSheetByName(BANK);
+  if (bank) {
+    bank.getImages().filter(i => i.getAltTextDescription().startsWith(MARK)).forEach(i => i.remove());
+    bank.setRowHeight(3, 44);
+    const check = IMAGES.find(b => b.run === 'checkBank');
+    button(bank, check, check.column, check.row, check.width, check.height);
+  }
   // the tick box that used to make a client's tab
   if (String(info.getRange('A3').getValue()).trim().toLowerCase() === 'new client') info.getRange('A3:D3').clearDataValidations().clear();
   info.setRowHeight(3, 44);
@@ -68,6 +76,7 @@ function goProjects() { go(INFO); }
 function goRealBalance() { go('Real balance'); }
 function goCategories() { go('Categories'); }
 function goHelp() { go('Help'); }
+function goBankCheck() { go(BANK); }
 
 // ---- the boxes that open over the sheet. Nothing from the sheet is put into their HTML; it arrives as data afterwards
 
@@ -424,6 +433,91 @@ function skipSitePayment(row) {
   if (!tab.waiting(row)) return;
   tab.site.getRange(row, tab.status + 1).setValue('Skipped');
   SpreadsheetApp.flush();
+}
+
+// ---- the bank check: the pasted statement against the account's own tab
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// a date cell is midnight in the sheet's time zone; rounding gives its day without asking Google for every row
+const dayOf = date => Math.round(date.getTime() / 864e5);
+const dayText = day => {
+  const d = new Date(day * 864e5);
+  return String(d.getUTCDate()).padStart(2, '0') + '-' + MONTHS[d.getUTCMonth()] + '-' + d.getUTCFullYear();
+};
+
+/** A pasted date, as a whole day: a real date, or dd/mm/yyyy, dd-mm-yyyy, dd/mm/yy, dd-mmm-yyyy. null if it is none. */
+function pastedDay(v) {
+  if (v instanceof Date) return dayOf(v);
+  const m = /^(\d{1,2})([\/-])(\d{1,2}|[A-Za-z]{3})\2(\d\d|\d{4})$/.exec(word(v));
+  if (!m) return null;
+  const month = m[3].length === 3 ? MONTHS.findIndex(x => x.toLowerCase() === m[3].toLowerCase()) : m[3] - 1;
+  const d = new Date(Date.UTC(m[4].length === 2 ? 2000 + Number(m[4]) : m[4], month, m[1]));
+  return d.getUTCMonth() === month && d.getUTCDate() === Number(m[1]) ? d.getTime() / 864e5 : null;
+}
+
+/**
+ * For each bank line, the index of its row in book, or -1. Both hold { day, out, in }: whole days, and paise. A match has the
+ * same direction and amount and is at most 5 days apart; each row is used once, and the nearest dates go first.
+ */
+function matchBank(bank, book) {
+  const free = new Map(), key = (line, day) => line.out + '|' + line.in + '|' + day;
+  book.forEach((row, i) => {
+    const k = key(row, row.day);
+    if (!free.has(k)) free.set(k, []);
+    free.get(k).push(i);
+  });
+  const order = bank.map((l, i) => i).sort((a, b) => bank[a].day - bank[b].day || a - b), found = bank.map(() => -1);
+  for (let apart = 0; apart <= 5; apart++) {
+    order.forEach(i => {
+      if (found[i] >= 0) return;
+      for (const day of [bank[i].day - apart, bank[i].day + apart]) {
+        const rows = free.get(key(bank[i], day));
+        if (rows && rows.length) { found[i] = rows.shift(); return; }
+      }
+    });
+  }
+  return found;
+}
+
+/** Writes a result beside each pasted line, and the account's rows that the bank does not have. Nothing else changes. */
+function checkBank() {
+  const book = SpreadsheetApp.getActive(), tab = book.getSheetByName(BANK), ui = SpreadsheetApp.getUi();
+  if (!tab) return go(BANK);
+  const account = word(tab.getRange('B3').getValue());
+  if (account !== 'Current' && account !== 'Savings') return ui.alert('Choose Current or Savings in B3 first.');
+  const sheet = book.getSheetByName(account);
+  if (!sheet) return go(account);
+  const height = tab.getMaxRows() - 5;
+  const pasted = tab.getRange(6, 1, height, 4).getValues();
+  const shown = sheet.getRange(6, 1, sheet.getMaxRows() - 5, 4).getValues(); // Date, Description, Debit, Credit
+  if (shown[0][1] !== 'Brought Forward') return ui.alert('The tab ' + account + ' is not showing its rows. Look at it, then press again.');
+  const paise = v => Math.round(Number(amount(v)) * 100); // blank is 0, and NaN if it is not an amount
+  const rows = shown.slice(1).filter(r => r[0] instanceof Date) // not the opening line
+    .map(r => ({ day: dayOf(r[0]), out: paise(r[2]), in: paise(r[3]), date: r[0], what: r[1], debit: r[2], credit: r[3] }));
+
+  const results = Array.from({ length: height }, () => ['']), lines = [];
+  pasted.forEach((r, at) => {
+    if (r.every(v => word(v) === '')) return;
+    const day = pastedDay(r[0]), out = paise(r[2]), into = paise(r[3]);
+    if (day !== null && out >= 0 && into >= 0 && (out > 0) !== (into > 0)) lines.push({ at: at, day: day, out: out, in: into });
+    else results[at] = ['Cannot read this line.'];
+  });
+  const found = matchBank(lines, rows);
+  lines.forEach((line, i) => {
+    const r = rows[found[i]], apart = r && Math.abs(r.day - line.day);
+    results[line.at] = [!r ? 'Not in the sheet' : apart ? 'Found, but the date is ' + apart + (apart === 1 ? ' day' : ' days') + ' away'
+      : ('Found: ' + dayText(r.day) + ' ' + r.what).trim()];
+  });
+  const days = lines.map(l => l.day), first = Math.min(...days), last = Math.max(...days), used = new Set(found);
+  const missing = rows.filter((r, i) => !used.has(i) && r.day >= first && r.day <= last)
+    .map(r => [r.date, r.what === '' ? '' : "'" + r.what, r.debit, r.credit]); // the apostrophe: never a formula
+
+  const need = Math.max(height, missing.length);
+  if (need > height) tab.insertRowsAfter(tab.getMaxRows(), need - height);
+  while (missing.length < need) missing.push(['', '', '', '']); // over the old list
+  tab.getRange(6, 5, height, 1).setValues(results);
+  tab.getRange(6, 7, need, 4).setValues(missing);
+  tab.activate();
 }
 
 function createClient(name) {
