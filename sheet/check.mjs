@@ -70,12 +70,13 @@ let zone = 'UTC';
 const book = {
   getSheetByName: n => sheets.find(s => s.name === n) ?? null,
   getSpreadsheetTimeZone: () => zone,
+  toast: m => { toasted = m; },
   insertSheet: n => { const s = Sheet(n, 20, 9); sheets.push(s); return s; },
   deleteSheet: s => sheets.splice(sheets.indexOf(s), 1),
 };
 const store = new Map(), shared = new Map(); // one person's notes, and the whole sheet's
 const properties = map => () => ({ getProperty: k => map.get(k) ?? null, setProperty: (k, v) => map.set(k, v), deleteProperty: k => map.delete(k) });
-let stopAt = null, page = '', told = null;
+let stopAt = null, page = '', told = null, toasted = '';
 const google = {
   SpreadsheetApp: {
     getActive: () => book, ProtectionType: { SHEET: 1 },
@@ -207,6 +208,8 @@ assert.ok(['showSitePayments', 'goBankCheck', 'goJobPlan', 'goPeople', 'goDue', 
 assert.ok(home.images.every(i => i.title && i.script));
 assert.equal(info.images.length, 1);
 assert.equal(info.data[2][0], '');
+assert.match(toasted, /about a minute/);
+assert.match(told, /set up.*reload the page/);
 
 // payments entered on site
 told = null;
@@ -381,4 +384,39 @@ for (const show of [run.showAddPayment, run.showNewClient, run.showOpenClient, r
   new Function(script);
   for (const [, id] of script.matchAll(/\$\('(\w+)'\)/g)) assert.ok(page.includes(`id="${id}"`), id);
 }
+// the payment boxes against a stand-in page
+function box(show) {
+  show();
+  const made = () => {
+    let text = '';
+    const e = { value: '', className: '', disabled: false, inert: false, children: [], add: () => {}, appendChild: c => e.children.push(c),
+      reset: () => {}, querySelector: () => null };
+    return Object.defineProperty(e, 'textContent', { get: () => text, set: v => { text = v; e.children = []; } });
+  };
+  const all = {}, calls = [];
+  const document = { getElementById: id => (all[id] ??= made()), querySelector: () => null, querySelectorAll: () => [], createElement: made };
+  const script = { run: { withSuccessHandler: done => ({ withFailureHandler: () => new Proxy({}, { get: (t, name) => () => calls.push({ name, done }) }) }) } };
+  new Function('document', 'google', 'Option', page.split('<script>')[1].split('</script>')[0])(document, { script }, function Option() {});
+  const reply = (name, answer) => { const call = calls.shift(); assert.equal(call.name, name); call.done(answer); };
+  reply('paymentChoices', { today: '2026-12-05', accounts: [], clients: [], categories: [], parts: [], names: [] });
+  const enter = tagName => { let stopped = false; all.form.onkeydown({ key: 'Enter', target: { tagName }, preventDefault: () => { stopped = true; } }); return stopped; };
+  return { all, reply, enter, submit: () => all.form.onsubmit({ preventDefault: () => {} }) };
+}
+// Enter in a field sends nothing, and nothing can be typed while saving
+const add = box(run.showAddPayment);
+assert.deepEqual([add.enter('INPUT'), add.enter('BUTTON')], [true, false]);
+add.submit();
+assert.equal(add.all.form.inert, true);
+add.reply('savePayment', { saved: true, ok: true, message: 'Saved in Entries row 2.' });
+assert.equal(add.all.form.inert, false);
+// what was saved stays in the normal colour; only what is still to do is red
+const fromSite = box(run.showSitePayments);
+const waiting = { row: 2, left: 1, problem: 'The client typed was "x". Choose the client.', form: { id: 's' } };
+fromSite.reply('nextSitePayment', waiting);
+fromSite.submit();
+fromSite.reply('saveSitePayment', { done: true, ok: true, message: 'Saved in Entries row 12.' });
+fromSite.reply('nextSitePayment', waiting);
+const said = fromSite.all.say;
+assert.deepEqual([said.textContent, said.className, ...said.children.map(c => [c.textContent, c.className])],
+  ['Saved in Entries row 12.', 'ok', [' ' + waiting.problem, 'bad']]);
 console.log('All checks passed.');

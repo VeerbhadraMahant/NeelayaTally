@@ -112,8 +112,9 @@ def job_lines(plan, known, ledger):
             lines.append(dict(state=None))
             continue
         key = who, trade.upper(), to
+        noted = str(row.get('Notes')).startswith('=')
         state = 0 if who not in known or GROUP.get(trade) not in COSTS or (not blank(amount) and bad_money(amount, 0)) or key in seen \
-            else 2 if blank(amount) else 1
+            else 2 if blank(amount) or noted else 1
         seen.add(key)
         lines.append(dict(state=state))
         if state:
@@ -194,7 +195,7 @@ def due_lines(due, info, ledger):
         who, what, amount, day = party(row.get('Client')), str(row.get('For') or '').strip(), row.get('Amount'), row.get('Due date')
         fine = who in info and what in RECEIPTS and not bad_money(amount, 0.01) \
             and (blank(day) or is_number(day) and day == int(day) and 36526 <= day < 100000)
-        line['state'] = 1 if fine else 0
+        line['state'] = (2 if str(row.get('Notes')).startswith('=') else 1) if fine else 0
         if fine:
             good.append((100000 if blank(day) else day, at, who, what, paise(amount), None if blank(day) else day))
     spare = {(who, what): sum(m['credit'] - m['debit'] for m in ledger if m['client'] == who and m['category'] == what)
@@ -240,7 +241,8 @@ def solve(name, entries, tabs, projects, real, month, plan=(), due=(), limits={}
                 state = 0
         if p.get('Tab name'):
             seen_tabs.add(p['Tab name'])
-        project_rows.append(state)
+        noted = any(str(p.get(h)).startswith('=') for h in ('Phone', 'Notes'))
+        project_rows.append(2 if state and noted else state)
     tab_moves, tab_rows, by_tab = [], {}, {}
     for no in known:
         tab = own_tab[no]
@@ -557,7 +559,7 @@ def job_plan():
     ]
     case = solve('Job plan', entries, tabs, projects, real, '2026-12', plan)
     at = case['expected']
-    assert [l['state'] for l in at['plan']] == [1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 1, 1, None, 0]
+    assert [l['state'] for l in at['plan']] == [1, 1, 1, 1, 1, 2, 1, 2, 0, 0, 1, 1, None, 0]
     assert [l['paid'] for l in at['plan']] == [62000, 96000, 20000, 12000, 1000, 7500, 7000, 2500, None, None, 0, 0, None, None]
     assert [l['left'] for l in at['plan']] == [38000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None, None]
     # two red rows in J2's tab and one in Entries, and three red lines of J2: Painter twice, Project payment, the broken amount
@@ -587,7 +589,8 @@ def due_money():
     real = {a: {'Opening balance': 0, 'Opening date': serial('2026-12-01')} for a in ACCOUNTS}
     projects = [{'Project No': 'D1', 'Client Name': 'Asha & Sons', 'Phone': '+91 98765 43210'},
                 {'Project No': 'D2', 'Client Name': 'सुनीता #2', 'Phone': '98765432101', 'Notes': BROKEN},  # eleven digits and no +: not dialled
-                {'Project No': 'D3', 'Client Name': BROKEN, 'Phone': '098765 43210'}]  # a name that shows an error, and a leading 0
+                {'Project No': 'D3', 'Client Name': BROKEN, 'Phone': '098765 43210'},  # a name that shows an error, and a leading 0
+                {'Project No': 'D4', 'Client Name': 'Phone broken', 'Phone': BROKEN}]
     one, two = 'D1 Asha & Sons', 'D2 सुनीता #2'
     projects[0].update({'Tab name': 'D1 Sample', 'Design': 20000, 'Project': 200000})
     # the firm's own side of D1's job: none of these words or amounts may show on the Statement
@@ -617,7 +620,8 @@ def due_money():
     # as a number cell reads: no trailing zeros, or SEARCH could never find it
     case['secret'] = ['SECRET', 'Vendor', 'margin', '12345.67', '17999.99', '5654.32', '4321.09', '2222.22', '3333.33', '1111.11']
     at = case['expected']
-    assert [l['state'] for l in at['due']] == [1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0]
+    assert [l['state'] for l in at['due']] == [1, 1, 2, 1, 1, 1, 0, 0, 1, 1, 0]
+    assert at['projectRows'] == [1, 2, 1, 2]  # a broken note or phone is remarked on, and its row still counts
     # the 4,000 of execution fee goes to its line of 10,000, which keeps 6,000
     assert [l['received'] for l in at['due']] == [30000, 0, 10000, 20000, 4000, 0, None, None, 0, 0, None]
     assert [l['left'] for l in at['due']] == [0, 30000, 30000, 0, 6000, 5000, None, None, 150000.5, 1000, None]

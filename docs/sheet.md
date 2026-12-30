@@ -85,5 +85,7 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
 
 - Ranges with an open end, such as `A2:A`, become errors. Use `A:A` or a fixed end.
 - Blank rows past 1,000 are dropped, which is why step 3 adds them.
+- Plain text on a blank typed column (Phone, Notes, Paid to, Description) keeps a leading + from being read as a formula.
+  A Drive upload keeps it on the rows it keeps; `finish` sets it again for the whole column, for File > Import.
 - `LET`, `LAMBDA`, `REDUCE`, `SCAN`, `MAP`, `VSTACK` and `INDIRECT` work when written without Excel's `_xlfn.` prefix.
 - `IFERROR` inside `ARRAYFORMULA` works cell by cell. It does not replace a failed `FILTER` with a whole blank row; use `or_blank`.

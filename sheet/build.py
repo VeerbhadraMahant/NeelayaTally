@@ -82,6 +82,7 @@ BUTTONS = [
 LOOKS = {'main': ('1F5F68', 'FFFFFF', 19), 'next': ('D7E9EA', '143C42', 19), 'small': ('ECEFF1', '24333D', 14)}  # fill, words, size
 HEAD, INFO_HEAD, END = 15, 8, 1000  # the heading row of a client tab's lists, of Project Information, and the last row of both
 
+PLAIN = '@'  # plain text, for typed words that may begin with +: Sheets reads a typed +91 as a formula
 INK, PEACH, LINE, SOFT, TYPED = '000000', 'F9CB9C', 'D9D9D9', '666666', 'FFF9E8'
 DAY, MONTH = 'dd-mmm-yyyy', 'mmm yyyy'
 # shortcut: only amounts above zero get lakh commas, a format allows two conditions; the India locale would give the rest but is Hindi
@@ -176,6 +177,9 @@ NO_SHARE = '"OK. For Both, type a Material amount below the total. Until then it
 NO_ACCOUNT = 'OK for this client. Choose Paid from too, or the account stays wrong.'
 STRAY_FEE = '"A fee stays with the firm. Choose the account it moves to, or No payment in the client\'s tab."'
 BROKEN = '"A cell here shows an error. Type it again, without + or = in front."'
+# remarks: a phone or a note never leaves its row out
+BAD_PHONE = '"OK. The phone shows an error. Type it again with \' in front, such as \'+91 98765 43210."'
+BAD_NOTE = '"OK. The note shows an error. Type it again with \' in front."'
 
 
 def readable(c):
@@ -651,7 +655,7 @@ def info_tab(ws, w, side):
                               ('U', 'Free after paying', f'ISNUMBER({job("Job free")})', job('Job free'))):
         ws[f'{c}{INFO_HEAD}'] = column(h, f'IF({shown},IF({test},{value},""),)', area('A'))
     ws[f'W{INFO_HEAD}'] = column('Check', f'IF({side("Project filled")}=0,,IF({side("Project problem")}<>"",{side("Project problem")},'
-                                 f'IF({side("Tab problem")}<>"",{side("Tab problem")},"OK")))', area('A'))
+                                 f'IF({side("Tab problem")}<>"",{side("Tab problem")},IF(ISERROR({area("Y")}),{BAD_PHONE},IF(ISERROR({area("V")}),{BAD_NOTE},"OK")))))', area('A'))
 
 
 def status_line(check, headings, left_out):
@@ -683,6 +687,7 @@ def due_tab(ws, w, aligned):
             (f'ISNA(XMATCH({text(what)},{{{",".join(chr(34) + r + chr(34) for r in RECEIPTS)}}}))', f'"Choose {", ".join(RECEIPTS[:2])} or {RECEIPTS[2]}."'),
             (f'IF(ISNUMBER({amount}),({amount}<=0)+(ABS({amount}-ROUND({amount},2))>0.00001)>0,TRUE)', '"Type the amount as a number above zero, with at most two decimals."'),
             (f'({day}<>"")*IF(ISNUMBER({day}),(({day}<36526)+({day}>=100000)+({day}<>INT({day})))>0,TRUE)', '"Enter a real date, such as 5-Dec-2026, or leave it blank."'),
+            (f'ISERROR({area("E")})', BAD_NOTE),
             last='"OK"')) + ')']) + '))'
 
 
@@ -752,6 +757,7 @@ def plan_tab(ws, w, about, group, aligned):
             (f'ISNA(XMATCH(kind,{spending}))', '"Choose a trade: a spending category from the Categories tab."'),
             (bad_amount(amount), '"Type the plan amount as a plain number, not below zero."'),
             (f'XMATCH(full,full)<>ROW({client})-{PLAN_HEAD - 1}', '"This client, trade and person is already on a line above."'),
+            (f'ISERROR({area("F")})', BAD_NOTE),
             (f'{amount}=""', '"OK. Type the plan amount when you know it. Until then only what is paid counts."'),
             last='"OK"'), also=f'({done}<>TRUE)') + '))']) + '))'
 
@@ -933,7 +939,8 @@ def help_tab(ws):
                  'The first time, Google asks you to allow the script. Allow it, then press the button again. The Tally menu at the top does the same as the buttons.',
                  'Add payment: fill in the box that opens and press Save. It goes into the next free row of Entries, and the message says which.',
                  'If saving stops with an error, press Save again. It is not written twice.',
-                 'Open client: type part of the name and choose it.']:
+                 'Open client: type part of the name and choose it.',
+                 'If a button says "Script function ... could not be found" just after opening the sheet, wait a few seconds and press again, or use the Tally menu.']:
         ws.append([line])
     ws.append([])
     ws.append(['A new client'])
@@ -1077,7 +1084,7 @@ def style(tabs, W, clients):
     new_name = 'A new name is fine.'
 
     ws, last = tabs['Entries'], ROWS + 1
-    body(ws, range(2, last + 1), range(1, 14), {1: DAY, 5: MONEY, 6: MONEY, 9: MONEY, 11: MONEY}, range(1, 13))
+    body(ws, range(2, last + 1), range(1, 14), {1: DAY, 2: PLAIN, 5: MONEY, 6: MONEY, 9: MONEY, 11: MONEY, 12: PLAIN}, range(1, 13))
     body(ws, range(2, last + 1), range(15, 25), {15: DAY, 19: MONEY, 20: MONEY, 23: MONEY})
     widths(ws, 13, 32, 24, 20, 14, 14, 11, 11, 14, 20, 16, 18, 44, 13, 13, 32, 24, 20, 14, 14, 11, 11, 14, 18)
     pick(ws, f'L2:L{last}', payees, new_name, strict=False)
@@ -1120,7 +1127,8 @@ def style(tabs, W, clients):
             ws[f'{letter(start)}{HEAD - 1}'].font = bold
             end = start + len(LIST) - (n > 1)  # a typed list has its Check after it
             typed = {start + i for i, h in enumerate(LIST) if h != 'Balance'} if n < 2 else ()
-            body(ws, rows, range(start, end + 1), {start: DAY, **{start + i: MONEY for i in (3, 4, 5, 7)}}, typed)
+            words = {start + LIST.index(h): PLAIN for h in ('Description', 'Paid to')} if n < 2 else {}
+            body(ws, rows, range(start, end + 1), {start: DAY, **{start + i: MONEY for i in (3, 4, 5, 7)}, **words}, typed)
             header(ws, HEAD, start, end, PEACH if n < 2 else 'CFE2F3')
         for n in (0, 1):
             a, cat, choice, to, check = (in_list(n, h) for h in ('Date', 'Category', 'Paid from', 'Paid to', 'Check'))
@@ -1142,10 +1150,10 @@ def style(tabs, W, clients):
     ws = tabs[PLAN]
     rows = range(PLAN_HEAD + 1, PLAN_END + 1)
     title(ws, 'A1')
-    widths(ws, 24, 20, 18, 14, 8, 30, 14, 14, 14, 44)
+    widths(ws, 24, 20, 18, 14, 11, 30, 14, 14, 14, 44)
     ws['A3'].font = ws['B3'].font = bold
     ws['B3'].number_format, ws['C3'].font = MONEY, soft
-    body(ws, rows, range(1, 11), {c: MONEY for c in (4, 7, 8, 9)}, range(1, 7))
+    body(ws, rows, range(1, 11), {3: PLAIN, 6: PLAIN, **{c: MONEY for c in (4, 7, 8, 9)}}, range(1, 7))
     pick(ws, f'A{rows[0]}:A{PLAN_END}', projects, f'Add the client in {INFO} first.')
     pick(ws, f'B{rows[0]}:B{PLAN_END}', categories, 'Choose a category from the Categories tab.')
     pick(ws, f'C{rows[0]}:C{PLAN_END}', payees, new_name, strict=False)
@@ -1176,7 +1184,7 @@ def style(tabs, W, clients):
         ws.conditional_formatting.add(f'{first}:{c}300', FormulaRule(formula=[f'AND(ISNUMBER(${first}),${first}<0)'], fill=paint('EA9999')))
     mark(ws, 'A', 'W', (INFO_HEAD + 1, 300), 'W')
     for r in range(INFO_HEAD + 1, END + 1):
-        ws.cell(r, 25).number_format = '@'  # plain text: Sheets reads a typed +91 as a formula
+        ws.cell(r, 25).number_format = PLAIN
     header(ws, INFO_HEAD - 1, 5, 21), header(ws, INFO_HEAD, last=23), header(ws, INFO_HEAD, 25, 25)
     for c, colour in ((5, 'CFE2F3'), (6, 'B6D7A8'), (7, 'EA9999')):
         for i in (0, 3, 6):
@@ -1186,10 +1194,10 @@ def style(tabs, W, clients):
     ws = tabs[DUE]
     rows = range(DUE_HEAD + 1, DUE_END + 1)
     title(ws, 'A1')
-    widths(ws, 24, 18, 14, 14, 30, 14, 14, 16, 12, 44)
+    widths(ws, 34, 18, 14, 14, 30, 14, 14, 16, 12, 44)
     ws['A3'].font = ws['B3'].font = ws['C3'].font = ws['D3'].font = bold
     ws['B3'].number_format = ws['D3'].number_format = MONEY
-    body(ws, rows, range(1, 11), {3: MONEY, 4: DAY, 6: MONEY, 7: MONEY}, range(1, 6))
+    body(ws, rows, range(1, 11), {3: MONEY, 4: DAY, 5: PLAIN, 6: MONEY, 7: MONEY}, range(1, 6))
     pick(ws, f'A{rows[0]}:A{DUE_END}', projects, f'Add the client in {INFO} first.')
     pick(ws, f'B{rows[0]}:B{DUE_END}', f'"{",".join(RECEIPTS)}"', f'Choose {", ".join(RECEIPTS)}.')
     mark(ws, 'A', 'J', (rows[0], DUE_END), 'J')
@@ -1214,6 +1222,7 @@ def style(tabs, W, clients):
     ws['F6'].font, ws['F6'].alignment = soft, Alignment(vertical='top', wrap_text=True)
     ws.merge_cells('F6:F9')
     pick(ws, 'B3', projects, f'Add the client in {INFO} first.')
+    ws.merge_cells('B3:D3')  # printed: a long name must show whole
     cells = f'A5:D{STATEMENT_END}'
     ws.conditional_formatting.add(cells, FormulaRule(formula=['OR($A5="Fees",$A5="Date",$A5="Due date")'], fill=paint(PEACH), font=Font(bold=True)))
     ws.conditional_formatting.add(cells, FormulaRule(formula=['OR($A5="Total",$A5="Payments received",$A5="Still to pay")'], font=Font(bold=True)))
@@ -1495,24 +1504,34 @@ def finish(sheets, extra=()):
         for kind in ('FORMAT', 'DATA_VALIDATION'):
             requests.append({'copyPaste': {'source': area('Entries', 1, 2, 0, 24), 'pasteType': 'PASTE_' + kind,
                                            'destination': area('Entries', 2, ROWS + 1, 0, 24)}})
-    typed_tabs = ((PLAN, PLAN_HEAD, PLAN_END), (DUE, DUE_HEAD, DUE_END))  # typed lines with automatic columns, A to J
-    for name, head, end in typed_tabs:
+    typed_tabs = ((PLAN, PLAN_HEAD, PLAN_END, PLANNED), (DUE, DUE_HEAD, DUE_END, DUE_TYPED))  # typed lines, then automatic columns up to J
+    for name, head, end, typed in typed_tabs:
         for kind in ('FORMAT', 'DATA_VALIDATION'):
             requests.append({'copyPaste': {'source': area(name, head, head + 1, 0, 10), 'pasteType': 'PASTE_' + kind,
                                            'destination': area(name, head + 1, end, 0, 10)}})
-        requests.append({'setBasicFilter': {'filter': {'range': area(name, head - 1, end, 0, 10)}}})
+        # only the typed columns: a filter over a column with a warning makes Google warn at every use. Sorting them is safe,
+        # the automatic columns are worked out line by line
+        requests.append({'setBasicFilter': {'filter': {'range': area(name, head - 1, end, 0, len(typed))}}})
     requests.append({'setDataValidation': {'range': area(PLAN, PLAN_HEAD, PLAN_END, 4, 5), 'rule': {'condition': {'type': 'BOOLEAN'}}}})  # Done
     for name, columns in ((PEOPLE, 10), *((name, 8) for name in ACCOUNTS)):
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, columns), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, columns)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
     fixed = {HOME, 'Entries', PLAN, PEOPLE, DUE, STATEMENT, BANK, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
+    # File > Import can drop the plain text of a blank column, so it is set here too
+    words = [('Entries', 1, [1, 11]), (PLAN, PLAN_HEAD, [PLANNED.index('Paid to'), PLANNED.index('Notes')]), (DUE, DUE_HEAD, [DUE_TYPED.index('Notes')]),
+             (INFO, INFO_HEAD, [24]), *((name, HEAD, [start - 1 + LIST.index(h) for start in LISTS[:2] for h in ('Description', 'Paid to')])
+                                        for name in sheets if name not in fixed)]
+    for name, first, columns in words:
+        requests += [{'repeatCell': {'range': area(name, first, None, c, c + 1), 'cell': {'userEnteredFormat': {'numberFormat': {'type': 'TEXT'}}},
+                                     'fields': 'userEnteredFormat.numberFormat'}} for c in columns]
     locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 3, 4),
-              area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10), area(DUE, 0, DUE_HEAD), area(DUE, DUE_HEAD, None, 5, 10),
+              *(box for name, head, _, typed in typed_tabs  # not the typed headings: the filter sits on them
+                for box in (area(name, 0, head - 1), area(name, head - 1, None, len(typed), 10))),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 21), (22, 23))),
               *(area(name) for name in (PEOPLE, *ACCOUNTS, 'Help', 'Workings', 'Lists'))]
     protect = [{'range': r} for r in locked] + [{'range': area('Monthly'), 'unprotectedRanges': [area('Monthly', 3, 4, 1, 2)]},
-                                                {'range': area(STATEMENT), 'unprotectedRanges': [area(STATEMENT, 0, 1, 1, 2), area(STATEMENT, 2, 3, 1, 2)]},
+                                                {'range': area(STATEMENT), 'unprotectedRanges': [area(STATEMENT, 0, 1, 1, 2), area(STATEMENT, 2, 3, 1, 4)]},
                                                 {'range': area(BANK), 'unprotectedRanges': [area(BANK, 2, 3, 1, 2), area(BANK, 5, None, 0, 4)]}]
     for name in sheets:
         if name not in fixed:  # a client tab: only the project and the two lists are typed

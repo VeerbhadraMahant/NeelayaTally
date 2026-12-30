@@ -34,6 +34,7 @@ function onEdit(e) {
 function setupButtons() {
   const book = SpreadsheetApp.getActive(), home = book.getSheetByName(HOME), info = book.getSheetByName(INFO);
   if (!home || !info) return SpreadsheetApp.getUi().alert('The tab ' + (home ? INFO : HOME) + ' is missing, so no buttons were added.');
+  book.toast('This takes about a minute.', 'Setting up the buttons', 60);
   [home, info].forEach(s => s.getImages().filter(i => i.getAltTextDescription().startsWith(MARK)).forEach(i => i.remove()));
   IMAGES.filter(b => b.run !== 'checkBank').forEach(b => button(home, b, b.column, b.row, b.width, b.height));
   const bank = book.getSheetByName(BANK);
@@ -49,6 +50,7 @@ function setupButtons() {
   button(info, IMAGES.find(b => b.run === 'showNewClient'), 1, 3, 150, 35);
   linkTabs(book);
   home.activate();
+  SpreadsheetApp.getUi().alert('The buttons are set up. If you do not see them, reload the page.');
 }
 
 function button(sheet, b, column, row, width, height) {
@@ -89,6 +91,7 @@ input:disabled, select:disabled { background: #eef0f2 }
 input[type=radio] { width: auto; margin: 0 6px 0 0 }
 fieldset label { display: inline-block; margin: 10px 14px 0 0; color: #1f2933 }
 .wide { grid-column: 1 / -1 }
+form[inert] { opacity: .6 }
 button { padding: 10px 20px; font: inherit; font-weight: bold; border: 0; border-radius: 6px; background: #1f5f68; color: #fff; cursor: pointer }
 button:disabled { opacity: .5; cursor: default }
 #say { min-height: 40px; margin: 10px 0 0 }
@@ -132,12 +135,14 @@ function outOnly() {
   off('part', !$('client').value || !!$('into').value);
   off('material', $('part').value !== 'Both');
 }
-function lock(on) { busy = on; document.querySelectorAll('button').forEach(b => b.disabled = on); }
+function lock(on) { busy = on; $('form').inert = on; document.querySelectorAll('button').forEach(b => b.disabled = on); }
 function failed(message) {
   lock(false);
   say('Something went wrong: ' + message + ' Press Save again. It will not be written twice.');
 }
 $('form').onchange = outOnly;
+// Enter in a field would send a half-typed payment: only the Save button does
+$('form').onkeydown = event => { if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') event.preventDefault(); };
 function typed() {
   const form = { id: id, way: way() };
   FIELDS.forEach(f => form[f] = $(f).value);
@@ -201,7 +206,11 @@ function next(told, ok) { // told: what became of the last one
     $('left').textContent = answer.left + ' left';
     if (answer.photo) { $('photo').href = answer.photo; $('photo').hidden = false; }
     lock(false);
-    say([told, answer.problem].filter(Boolean).join(' '), ok && !answer.problem);
+    say(told || '', ok);
+    if (!answer.problem) return;
+    const todo = document.createElement('span'); // only what is still to do is red, not what was saved
+    todo.className = 'bad'; todo.textContent = (told ? ' ' : '') + answer.problem;
+    $('say').appendChild(todo);
   }, broken);
 }
 $('form').onsubmit = event => {
