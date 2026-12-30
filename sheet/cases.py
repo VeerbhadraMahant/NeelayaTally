@@ -8,7 +8,7 @@ import json
 import random
 import re
 import sys
-from build import ACCOUNTS, DUE_TYPED, FEE, GROUPS, PAID, PARTS, PLANNED, RECEIPTS, UNSORTED
+from build import ACCOUNTS, DUE, DUE_TYPED, FEE, GROUPS, INFO, PAID, PARTS, PLAN, PLANNED, RECEIPTS, UNSORTED
 
 GROUP = {name: g for g, names in GROUPS.items() for name in names}
 COSTS = ('Labour', 'Materials', 'Company', 'Personal', UNSORTED)
@@ -19,6 +19,7 @@ paise = lambda rupees: round((rupees or 0) * 100)
 rupees = lambda p: p / 100
 is_number = lambda v: isinstance(v, (int, float))
 blank = lambda v: v in ('', None)
+BROKEN = '=+call_again'  # as Sheets reads a note typed with + in front: a cell that shows an error
 
 
 def bad_money(v, least):
@@ -30,7 +31,8 @@ def party(value):
 
 
 def name_of(value):
-    return ' '.join(str(value or '').split())
+    """A name as it reads. A cell that shows an error names nobody."""
+    return '' if str(value).startswith('=') else ' '.join(str(value or '').split())
 
 
 def read(row, in_tab, client, known, real):
@@ -152,8 +154,9 @@ def job_lines(plan, known, ledger):
     for who in planned_jobs:
         assert sum(one['paid'] for one in good if one['who'] == who) + sum(m['cost'] for m in outside if m['client'] == who) \
             == sum(m['cost'] for m in ledger if m['client'] == who)
-    # each name paid, with or without a client, or on a good line
-    people = {name: dict(paid=rupees(sum(m['spent'] for m in ledger if m['payee'].upper() == name)),
+    # each name paid, with or without a client, or on a good line. A payment with no name that counts on a line is that line's name
+    paid_to = lambda m: m['payee'].upper() or (m['line']['to'] if m['line'] else '')
+    people = {name: dict(paid=rupees(sum(m['spent'] for m in ledger if paid_to(m) == name)),
                          left=rupees(sum(one['left'] for one in good if one['to'] == name)))
               for name in sorted(({m['payee'].upper() for m in ledger} | {one['to'] for one in good}) - {''})}
     return dict(people=people, plan=lines, outside=dict(count=len(outside), amount=rupees(sum(m['cost'] for m in outside))),
@@ -170,8 +173,11 @@ def indian(p):
 
 
 def dialled(phone):
-    s = re.sub('^([+]|0)', '', re.sub('[ -]', '', str(phone or '')))
-    return '91' + s if re.fullmatch('[0-9]{10}', s) else s if re.fullmatch('[1-9][0-9]{10,14}', s) else ''
+    typed = re.sub('[ -]', '', str(phone or ''))
+    s = re.sub('^([+]|0)', '', typed)
+    if re.fullmatch('[0-9]{10}', s):
+        return '91' + s
+    return s if re.fullmatch('91[0-9]{10}', s) or re.fullmatch('[+][1-9][0-9]{10,14}', typed) else ''
 
 
 def due_lines(due, info, ledger):
@@ -302,7 +308,11 @@ def solve(name, entries, tabs, projects, real, month, plan=(), due=(), limits={}
         says = [] if project else ['Add the project quote in Project Information.']
         if job and job['blanks']:
             says.append(f"Plan amounts are missing on {job['blanks']} line{'' if job['blanks'] == 1 else 's'}, so the real profit and free money will be lower.")
-        notes[str(info[no]['Project No'])] = ' '.join(says) if job else 'No job plan yet.'
+        says = says if job else ['No job plan yet.']
+        reds = sum(line['state'] == 0 and party(row.get('Client')) == no for row, line in zip(plan, planning['plan']))
+        if reds:
+            says.append(f'Red lines on the Job plan for this client, left out: {reds}.')
+        notes[str(info[no]['Project No'])] = ' '.join(says)
 
     def running_sum(moves):
         so_far = out = 0
@@ -363,11 +373,21 @@ def solve(name, entries, tabs, projects, real, month, plan=(), due=(), limits={}
         owed = [line['left'] for row, line in zip(due, owing['due']) if line['state'] and line['left'] and party(row.get('Client')) == no]
         add = lambda values: rupees(sum(paise(v) for v in values if v is not None))
         balance = [add((q, -g)) if q else None for q, g in zip(quoted, got)]  # no quote, no balance
+        # money for a purpose with no quote: no total balance, and the side note says which quote to type
+        missing = [f'{r.split()[0]} quote' for r, q, g in zip(RECEIPTS, quoted, got) if not q and g]
         statement = dict(choose=name_of(f"{info[no]['Project No']} {info[no].get('Client Name') or ''}"),
-                         quoted=[*quoted, add(quoted)], received=[*got, add(got)], balance=[*balance, add(balance)],
+                         quoted=[*quoted, add(quoted)], received=[*got, add(got)], balance=[*balance, None if missing else add(balance)],
+                         note=f"No total balance: type the {' and the '.join(missing)} for this client in Project Information." if missing else '',
                          payments=[len(mine), rupees(total(mine, lambda m: m['credit'] - m['debit']))], dues=[len(owed), add(owed)])
+    # what Home says, from the red rows of each tab. A real balance with no date checked is the one red row a case gives that tab
+    reds = {'Entries': states.count(0), 'client tabs': sum(row == 0 for lists in tab_rows.values() for rows in lists for row in rows),
+            INFO: project_rows.count(0), 'Real balance': sum(not blank(r.get('Real balance')) and blank(r.get('Date checked')) for r in real.values()),
+            PLAN: sum(line['state'] == 0 for line in planning['plan']), DUE: sum(line['state'] == 0 for line in owing['due'])}
+    unpaid = sum(bool(m['unpaid']) for m in tab_moves)
+    status = ('Red rows are left out of the totals until they are fixed. Red rows in ' + ''.join(f'{tab}: {n}. ' for tab, n in reds.items() if n)
+              if any(reds.values()) else f'The accounts are not complete. Rows in the client tabs with no Paid from: {unpaid}.' if unpaid else 'Every row is OK.')
     return dict(name=name, limits=limits, entries=entries, tabs=tabs, projects=projects, real=real, month=month, plan=list(plan), due=list(due), expected=dict(
-        **planning, **owing, statement=statement,
+        **planning, **owing, statement=statement, status=status,
         limitRows=says, over={c: rupees(p) for c, p in over_in(month).items()},
         limits={c: rupees(p) for c, p in limit.items() if categories.get(c)}, overNow=f"Over this month's limit: {said}" if said else '', jobs=jobs, notes=notes,
         entries=states, tabRows=tab_rows, projectRows=project_rows, projects={info[no]['Project No']: page for no, page in pages.items()},
@@ -503,7 +523,9 @@ def job_plan():
         planned(two, 'Painter', 'asha ', 100), planned(two, 'Project payment', None, 50),  # both red
         planned(two, 'Hardware', 'Shop *', 4000), planned(two, 'Hardware', 'Shop Two', 6000),
         planned(None, None, None, None, False),  # unticked again: an empty line
+        planned(two, 'Glass', None, BROKEN),  # red: the amount shows an error
     ]
+    plan[5]['Notes'] = BROKEN  # a broken note must not take Shop One's line with it
 
     def row(what, category, credit, debit, paid='Current', to=None, date='2026-12-05'):
         return in_tab(date, what, category, credit, debit, paid, None, to)
@@ -527,18 +549,21 @@ def job_plan():
     ]
     case = solve('Job plan', entries, tabs, projects, real, '2026-12', plan)
     at = case['expected']
-    assert [l['state'] for l in at['plan']] == [1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 1, 1, None]
-    assert [l['paid'] for l in at['plan']] == [60000, 95000, 20000, 12000, 1000, 7500, 7000, 2500, None, None, 0, 0, None]
-    assert [l['left'] for l in at['plan']] == [40000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None]
+    assert [l['state'] for l in at['plan']] == [1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 1, 1, None, 0]
+    assert [l['paid'] for l in at['plan']] == [60000, 95000, 20000, 12000, 1000, 7500, 7000, 2500, None, None, 0, 0, None, None]
+    assert [l['left'] for l in at['plan']] == [40000, 0, 40000, 8000, 4000, 22500, 0, 0, None, None, 4000, 6000, None, None]
+    # one red row in J2's tab, and three red lines of J2: Painter twice, Project payment, the broken amount
+    assert at['status'].endswith('Red rows in client tabs: 1. Job plan: 3. ')
+    assert at['notes']['J2'].endswith('Red lines on the Job plan for this client, left out: 3.')
     assert at['outside'] == dict(count=3, amount=1900)  # 700 Hardware could be either line; 900 salary; Shop Three. J3 has no plan
     assert [at['projects'][j]['left'] for j in ('J1', 'J2', 'J3')] == [25000, 23100, -500]
     jobs = {no: tuple(at['jobs'][no].values()) for no in ('J1', 'J2', 'J3')}
     assert jobs['J1'] == (250000, 255000, 50000, 45000, 115000, 80000, 0, -55000)
     assert jobs['J2'] == (None, 76400, None, 23600, 33600, 44500, 6000, -27400)  # a plan amount is missing
     assert jobs['J3'] == (None, None, None, None, None, None, 0, None)
-    # Shop One is below zero because the 9,000 to it has no name
+    # Shop One: the 9,000 with no name is on their line, the only Plywood line of J2, so it is theirs: 9,000 - 1,500 back = 7,500
     assert at['people'] == {'CARPENTER A': dict(paid=60000, left=40000), 'VENDOR A': dict(paid=95000, left=0), 'RAM': dict(paid=12500, left=8000),
-                            'SITA': dict(paid=1000, left=0), 'SHOP ONE': dict(paid=-1500, left=22500), 'ASHA': dict(paid=7000, left=0),
+                            'SITA': dict(paid=1000, left=0), 'SHOP ONE': dict(paid=7500, left=22500), 'ASHA': dict(paid=7000, left=0),
                             'SHOP *': dict(paid=0, left=4000), 'SHOP TWO': dict(paid=0, left=6000), 'SHOP THREE': dict(paid=300, left=0)}
     without = solve('Job plan', entries, tabs, projects, real, '2026-12')['expected']
     assert all(at[k] == without[k] for k in ('accounts', 'projects', 'top'))  # a plan changes no money
@@ -552,8 +577,9 @@ def expected_on(client, what, amount=None, days=None):
 def due_money():
     """Payments due: instalments filled by date, a refund, every status and red lines. The answers below are worked out by hand."""
     real = {a: {'Opening balance': 0, 'Opening date': serial('2026-12-01')} for a in ACCOUNTS}
-    projects = [{'Project No': 'D1', 'Client Name': 'Asha & Sons', 'Phone': '+91 98765 43210'}, {'Project No': 'D2', 'Client Name': 'सुनीता #2'},
-                {'Project No': 'D3', 'Phone': '098765 43210'}]  # no name, and a leading 0
+    projects = [{'Project No': 'D1', 'Client Name': 'Asha & Sons', 'Phone': '+91 98765 43210'},
+                {'Project No': 'D2', 'Client Name': 'सुनीता #2', 'Phone': '98765432101', 'Notes': BROKEN},  # eleven digits and no +: not dialled
+                {'Project No': 'D3', 'Client Name': BROKEN, 'Phone': '098765 43210'}]  # a name that shows an error, and a leading 0
     one, two = 'D1 Asha & Sons', 'D2 सुनीता #2'
     projects[0].update({'Tab name': 'D1 Sample', 'Design': 20000, 'Project': 200000})
     # the firm's own side of D1's job: none of these words or amounts may show on the Statement
@@ -563,35 +589,44 @@ def due_money():
     entries = [in_entries('2026-12-02', 'Advance', one, 'Project payment', 45000, None, 'Current'),
                in_entries('2026-12-03', 'Design', one, 'Design fee', 20000, None, 'Current'),
                in_entries('2026-12-04', 'Sent back', one, 'Project payment', None, 5000, 'Current'),
-               in_entries('2026-12-06', 'Tiles', one, 'Tiles', None, 2222.22, 'Current', None, 3333.33, payee='Vendor B')]
+               in_entries('2026-12-06', 'Tiles', one, 'Tiles', None, 2222.22, 'Current', None, 3333.33, payee='Vendor B'),
+               # money for a purpose with no quote: the Statement's total balance is left blank
+               in_entries('2026-12-07', 'Site work', one, 'Execution fee', 4000, None, 'Current')]
     due = [expected_on(one, 'Project payment', 30000, -10), expected_on(one, 'Project payment', 30000, 3),
            expected_on(one, 'Project payment', 40000, -2), expected_on(one, 'Design fee', 20000), expected_on(one, 'Execution fee', 10000),
            expected_on(two, 'Project payment', 5000, 30), expected_on(two, 'Carpenter', 100), expected_on(two, 'Project payment'),
-           expected_on(two, 'Design fee', 150000.5, 30), expected_on('D3', 'Project payment', 1000, 1)]
+           expected_on(two, 'Design fee', 150000.5, 30), expected_on('D3', 'Project payment', 1000, 1),
+           expected_on(two, 'Project payment', BROKEN, 30)]  # red: the amount shows an error
     for row in [*entries, *(row for rows in tabs['D1 Sample'] for row in rows)]:
         row['Description'] = f"SECRET {row['Description']}"
         row['Paid to'] = f"SECRET {row.get('Paid to', 'vendor')}"
     for line in due:
         line['Notes'] = 'SECRET note'
+    # typed with + in front: none of these may drop its row
+    due[2]['Notes'] = entries[1]['Description'] = tabs['D1 Sample'][0][0]['Description'] = BROKEN
+    entries[3]['Paid to'] = BROKEN
     limits = {'Design fee': 'ten', 'Fee or margin taken': -5, 'Tiles': -5, 'Project payment': 1000}
     case = solve('Payments due', entries, tabs, projects, real, '2026-12', due=due, limits=limits)
     # as a number cell reads: no trailing zeros, or SEARCH could never find it
     case['secret'] = ['SECRET', 'Vendor', 'margin', '12345.67', '17999.99', '5654.32', '4321.09', '2222.22', '3333.33', '1111.11']
     at = case['expected']
-    assert [l['state'] for l in at['due']] == [1, 1, 1, 1, 1, 1, 0, 0, 1, 1]
-    assert [l['received'] for l in at['due']] == [30000, 0, 10000, 20000, 0, 0, None, None, 0, 0]
-    assert [l['left'] for l in at['due']] == [0, 30000, 30000, 0, 10000, 5000, None, None, 150000.5, 1000]
-    assert [l['status'] for l in at['due']] == ['Paid', 'Due this week', 'Overdue', 'Paid', 'No date', 'Later', None, None, 'Later', 'Due this week']
+    assert [l['state'] for l in at['due']] == [1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0]
+    # the 4,000 of execution fee goes to its line of 10,000, which keeps 6,000
+    assert [l['received'] for l in at['due']] == [30000, 0, 10000, 20000, 4000, 0, None, None, 0, 0, None]
+    assert [l['left'] for l in at['due']] == [0, 30000, 30000, 0, 6000, 5000, None, None, 150000.5, 1000, None]
+    assert [l['status'] for l in at['due']] == ['Paid', 'Due this week', 'Overdue', 'Paid', 'No date', 'Later', None, None, 'Later', 'Due this week', None]
     assert at['dueTotals'] == dict(overdue=30000, week=31000)
     sent = [l['message'] for l in at['due']]
-    assert [m is None for m in sent] == [True, False, False, True, False, False, True, True, False, False]
+    assert [m is None for m in sent] == [True, False, False, True, False, False, True, True, False, False, True]
     assert sent[2][0] == 'https://wa.me/919876543210?text=' and sent[5][0] == 'https://wa.me/?text='
     assert sent[2][1].startswith('Hello Asha & Sons, a gentle reminder: Project payment of Rs 30,000 for your project was due on ')
     assert 'Rs 1,50,000.50 for' in sent[8][1]
     assert sent[9][0] == 'https://wa.me/919876543210?text=' and sent[9][1].startswith('Hello, a gentle reminder: Project payment of Rs 1,000 ')
-    assert at['statement']['received'] == [21000, 0, 40000, 61000] and at['statement']['dues'] == [3, 70000]
-    assert at['statement']['payments'] == [4, 61000]  # the refund is one of them
-    assert at['statement']['balance'] == [-1000, None, 160000, 159000]
+    assert at['statement']['received'] == [21000, 4000, 40000, 65000] and at['statement']['dues'] == [3, 66000]
+    assert at['statement']['payments'] == [5, 65000]  # the refund is one of them
+    # quoted 2,20,000 less received 65,000 is 1,55,000, but the balances -1,000 and 1,60,000 make 1,59,000: so no total
+    assert at['statement']['balance'] == [-1000, None, 160000, None]
+    assert 'type the Execution quote for' in at['statement']['note']
     plain = solve('Payments due', entries, tabs, projects, real, '2026-12', due=due)['expected']
     assert all(at[k] == plain[k] for k in ('accounts', 'projects', 'statement', 'due', 'trend'))  # a limit changes no money
     without = solve('Payments due', entries, tabs, projects, real, '2026-12')['expected']
@@ -609,7 +644,8 @@ def made_up(seed, entries, clients, per_list, lines=8):
     paid_to = lambda: {'Paid to': rnd.choice(['Ram', 'ram ', 'Sita', 'Shop One', 'Shop *', 'Vendor A'])} if rnd.random() < 0.6 else {}
     projects = [{'Project No': f'R{i}', 'Client Name': f'Sample client {i}', 'Status': rnd.choice(['Active', 'Closed']), 'Tab name': f'R{i} Sample',
                  'Design': rnd.choice([None, amount()]), 'Execution': amount(), 'Project': amount(),
-                 'Phone': (None, '98765 43210', '+91-98765-43210', '12345', '098765 43210', 9876543210)[i % 6]} for i in range(1, clients + 1)]
+                 'Phone': (None, '98765 43210', '+91-98765-43210', '12345', '098765 43210', 9876543210,
+                           '98765432101', '919876543210', '+1 415 555 2671')[i % 9]} for i in range(1, clients + 1)]
     projects += [{'Project No': 'R1', 'Client Name': 'Number used twice'}, {'Project No': 'two words'}, {'Client Name': 'No number'},
                  {'Project No': 'X1', 'Status': 'Paused'}, {'Project No': 7, 'Client Name': 'No tab'}, {'Project No': 'X2', 'Tab name': 'R2 Sample'}]
 

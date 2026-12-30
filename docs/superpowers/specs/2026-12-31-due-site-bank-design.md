@@ -26,8 +26,8 @@ A tab **Due**, one line per expected client payment.
 - The message opens WhatsApp with the text filled in. The person presses Send; nothing is sent by the sheet. Text:
   "Hello <client name>, a gentle reminder: <For> of Rs <still due> for your project <is due on dd-mmm-yyyy | was due on
   dd-mmm-yyyy | is due>. Thank you." It never mentions costs, margin or Short by.
-- A new typed column **Phone** in Project Information (Y). Ten digits get 91 in front; spaces, dashes and a leading + are removed.
-  Without a usable phone the link lets the person choose the contact.
+- A new typed column **Phone** in Project Information (Y). Ten digits, after dropping one leading 0, get 91 in front; spaces, dashes and a leading
+  + are removed. Any other length is used only when typed with + (91 and ten digits needs none). Without a usable phone the link lets the person choose the contact.
 - Above the list: total overdue, and total due this week. Home gets one line: "Overdue from clients: <amount>", blank at 0, and a
   button Due.
 
@@ -38,17 +38,19 @@ A tab **Due**, one line per expected client payment.
 A tab **Statement**: choose the client, and optionally type the firm's name (kept for the next time).
 
 It shows only: firm's name, client's name, today's date, the three quotes with received and balance, each payment received (date, what
-for, amount), and the lines from Due that are not Paid (for, still due, due date). A refund shows as a minus.
+for, amount), and the lines from Due that are not Paid (for, still due, due date). A refund shows as a minus. While money has come for something with no quote, the total balance is
+blank, and the side note says which quote to type.
 
 It never shows a cost, a charge, a margin, a vendor, an account, or a typed description, because with a fixed quote even the total
-charged would reveal the firm's profit. The tab says at the side, outside the printed columns, how to save it: File > Download > PDF,
-current sheet. The PDF is made by hand because doing it from the script needs wider Google access.
+charged would reveal the firm's profit. The tab says at the side, outside the printed columns, how to save it: select columns A to D,
+then File > Download > PDF, Selected cells, Fit to width. The PDF is made by hand because doing it from the script needs wider Google access.
 
 ## B3. Monthly spending limits
 
 **Why:** the firm wants to see where it should hold back, such as food and fuel.
 
-- Categories gets a typed column **Monthly limit** before Check. Blank means no limit. Only a number of 0 or more is good.
+- Categories gets a typed column **Monthly limit** before Check. Blank means no limit. Only a number of 0 or more is good. A limit
+  on a receipt, fee or income category is ignored, and Check says so in orange.
 - Monthly shows Limit and Over by beside each category spent on in the chosen month; Over by is red.
 - Home shows a line for the current month, blank when nothing is over: "Over this month's limit: Site food by 1,200.00, Fuel by 300.00".
 - A limit counts all spending in the category, for clients and for the firm. It never blocks a payment.

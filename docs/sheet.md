@@ -43,7 +43,7 @@ sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) d
 the top of the Test tab must be 0. Due dates are counted from the day `cases.py` runs, so build and upload the same day, and
 set the copy's time zone to India (File > Settings), or a line due around today reads differently.
 After any change to `sheet/`, do this for all eight cases: 0 (one example of each pattern),
-1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries), 4 (10,505 rows and 990 plan lines), 5 (Part and Material amount), 6 (Job plan) and 7 (Payments due). Case 4 needs a few seconds to
+1 (nothing typed), 2 (random rows), 3 (the same rows typed in Entries), 4 (10,506 rows and 990 plan lines), 5 (Part and Material amount), 6 (Job plan) and 7 (Payments due). Case 4 needs a few seconds to
 calculate after the upload; read it again if it shows differences at first.
 
 `node sheet/check.mjs` runs the script's code (saving, new client, site payments, bank check) against a stand-in for Google Sheets.
@@ -63,6 +63,7 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
   category, and goes to one line of the same client and trade: the line with the same Paid to; else the line with a blank
   Paid to; else, if the payment has no Paid to and there is only one line, that line. Otherwise it is listed on People as not
   in the plan, and still counts in the job's cost. Names compare without regard to capitals and extra spaces.
+  On People, a payment with no name that counts on a named line counts for that name.
 - Adding or deleting rows is safe in Job plan, Due and Project Information.
 - The Due tab has one line per expected client payment. What the client has paid for a purpose, less refunds, fills that
   purpose's lines by due date and then line order; a line with no date comes last. Money beyond all lines is not shown there.

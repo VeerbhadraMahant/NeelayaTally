@@ -175,6 +175,20 @@ AS_RECEIPT = '"OK. Counted as Project payment. Choose a category if it is someth
 NO_SHARE = '"OK. For Both, type a Material amount below the total. Until then it all shows under Labour and execution."'
 NO_ACCOUNT = 'OK for this client. Choose Paid from too, or the account stays wrong.'
 STRAY_FEE = '"A fee stays with the firm. Choose the account it moves to, or No payment in the client\'s tab."'
+BROKEN = '"A cell here shows an error. Type it again, without + or = in front."'
+
+
+def readable(c):
+    """A cell that is free text: an error in it (a note that begins with +) still counts as something typed."""
+    return f'IFERROR({c}&"","?")'
+
+
+def checked(cells, free, rest, also=None):
+    """One row's Check. An error in a cell that matters is red, not an error that no count sees; one in free text changes nothing."""
+    empty = f'LEN(TRIM({"&".join([*cells, *map(readable, free)])}))=0'
+    if also:
+        empty = f'({empty})*{also}'
+    return f'IF(ISERROR({"&".join(cells)}),{BROKEN},IF({empty},,{rest}))'
 
 
 def build(case=None):
@@ -219,13 +233,14 @@ def build(case=None):
     # projects, each beside its row in Project Information
     p = lambda c: f"'{INFO}'!${c}${INFO_HEAD}:${c}${END}"
     beside = lambda name, value: block([name], column(name, value, p('A')))
-    typed = '&'.join(p(c) for c in 'ABCDEHKV')
+    typed = '&'.join(readable(p(c)) for c in 'ABCDEHKV')
     beside('Project filled', f'IF(LEN(TRIM({typed}))=0,0,1)')
     # cut to the list's own length: deleting or inserting a row changes it, and arrays of two lengths break every total
     cut = lambda name, area: f'ARRAY_CONSTRAIN(Workings!${W[name]}$1:${W[name]}${ROOM},ROWS({area}),1)'
     side = lambda name: cut(name, p('A'))
     no, tab = text(p('A')), text(p('D'))
     beside('Project problem', f'IF({side("Project filled")}=0,"",' + choose(
+        (f'ISERROR({"&".join(p(c) for c in "ACDEHK")})', BROKEN),  # not the name or the notes
         (f'{no}=""', '"Enter a project number."'),
         (f'NOT(REGEXMATCH({no},"^[A-Za-z0-9/_-]+$"))', '"Use only letters and digits in the number, with no spaces."'),
         (f'XMATCH({no},{no})<>ROW({p("A")})-{INFO_HEAD - 1}', '"This number is already used above."'),
@@ -244,19 +259,23 @@ def build(case=None):
     good = f'({side("Project filled")}=1)*({side("Project problem")}="")*(ROW({p("A")})>{INFO_HEAD})'
     quotes = ['Design quote', 'Execution quote', 'Project quote']
     cols = ['Project list', 'Party', 'Party name', 'Party tab', *quotes, 'Party phone']
-    # as wa.me wants it: digits with the country's 91. Anything else is blank, and the person then chooses the contact
+    # as wa.me wants it: digits with the country's 91. Ten digits are Indian; any other length needs its +, or a mistyped
+    # number would be dialled abroad. Anything else is blank, and the person then chooses the contact
     # IFERROR, inside ARRAYFORMULA cell by cell: a phone that is an error must not reach every message
-    dialled = f'IFERROR(REGEXREPLACE(REGEXREPLACE({p("Y")}&"","[ -]",""),"^([+]|0)",""),"")'
-    phone = f'IF(REGEXMATCH({dialled},"^[0-9]{{10}}$"),"91"&{dialled},IF(REGEXMATCH({dialled},"^[1-9][0-9]{{10,14}}$"),{dialled},""))'
-    block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{TRIM({no}&" "&{p("B")}),"#"&UPPER({no}),{text(p("B"))},'
+    spaced = f'IFERROR(REGEXREPLACE({p("Y")}&"","[ -]",""),"")'
+    dialled = f'REGEXREPLACE({spaced},"^([+]|0)","")'
+    phone = (f'IF(REGEXMATCH({dialled},"^[0-9]{{10}}$"),"91"&{dialled},IF(REGEXMATCH({dialled},"^91[0-9]{{10}}$")'
+             f'+REGEXMATCH({spaced},"^[+][1-9][0-9]{{10,14}}$"),{dialled},""))')
+    named = f'IFERROR({text(p("B"))})'
+    block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{TRIM({no}&" "&{named}),"#"&UPPER({no}),{named},'
           f'IF({side("Tab problem")}="",{tab},""),{",".join(number(p(c)) for c in "EHK")},{phone}}},{good})', len(cols)) + '))')
     about = lambda who, what, missing='""': f'XLOOKUP({who},{w("Party")},{w(what)},{missing})'
 
     # every row typed in the client tabs. LIST without Balance, and the Check beside it
     cols = ['Tab party', 'Tab side', 'Tab date', 'Tab description', 'Tab category', 'Tab credit', 'Tab debit', 'Tab paid', 'Tab actual', 'Tab payee', 'Tab check']
     part = lambda where, first: or_blank('FILTER({IF(ROW(area)>0,who),IF(ROW(area)>0,"%s"),%s},LEN(TRIM(%s))>0)' % (
-        where, ','.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8, 9)),
-        '&'.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8))), len(cols))
+        where, ','.join(f'IFERROR(INDEX(area,,{first + i}))' for i in (0, 1, 2, 3, 4, 6, 7, 8, 9)),
+        '&'.join(readable(f'INDEX(area,,{first + i})') for i in (0, 1, 2, 3, 4, 6, 7, 8))), len(cols))
     listed = f'IFERROR(FILTER({w("Party tab")},{w("Party tab")}<>"",ROW({w("Party tab")})>1),"")'
     typed_lists = f'A{HEAD + 1}:{in_list(1, "Check")}'
     block(cols, f'=ARRAYFORMULA(REDUCE({heads(cols)},{listed},LAMBDA(above,name,IF(name="",above,LET(area,{cell("name", typed_lists)},'
@@ -277,7 +296,7 @@ def build(case=None):
     ws['M1'] = '=ARRAYFORMULA(LET(' + ','.join([
         f'client,{key("$C:$C")}', f'category,{text("$D:$D")}', f'account,{text("$G:$G")}', f'into,{text("$H:$H")}', f'kind,{group("category")}',
         f'same,client&"|"&TEXT($A:$A,"0")&IF($E:$E<>"","|in|","|out|")', f'part,{text("$J:$J")}',
-        'IF(ROW($A:$A)=1,"Check",IF(LEN(TRIM($A:$A&$B:$B&$C:$C&$D:$D&$E:$E&$F:$F&$G:$G&$H:$H&$I:$I&$J:$J&$K:$K&$L:$L))=0,,' + choose(
+        'IF(ROW($A:$A)=1,"Check",' + checked([f'${c}:${c}' for c in 'ACDEFGHIJK'], ['$B:$B', '$L:$L'], choose(
             *date_rules('$A:$A'),
             *money_rules('$E:$E', '$F:$F', 'Money in', 'Money out'),
             (f'(client<>"")*NOT(ISNUMBER(XMATCH(client,{w("Party")})))', f'"Choose a client that is in {INFO} and OK there."'),
@@ -301,7 +320,7 @@ def build(case=None):
             (f'(client="")*NOT({transfer})*((kind="Labour")+(kind="Materials"))',
              '"OK, but no client is chosen, so this counts as the firm\'s own."'),
             (f'(client<>"")*((category="")+(kind="{UNSORTED}"))*($E:$E<>"")', AS_RECEIPT),
-            last='"OK"') + '))']) + '))'
+            last='"OK"')) + ')']) + '))'
 
     # ---- the ledger: every good row, wherever it was typed. Credit and Debit are the client's, Moved is what left From and reached To
     cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material', 'Payee', 'Raw cost']
@@ -314,10 +333,10 @@ def build(case=None):
     which = (f'IF(({client}="")+({text(e("H"))}<>""),"",IF({part}="Both",IF({split},"B","L"),IF({part}="Material","M",'
             f'IF({part}="Labour and execution","L",IF({kind}="Materials","M",IF({kind}="Labour","L",""))))))')
     entries = ','.join([
-        e('A'), f'{e("B")}&""', client,
+        e('A'), f'IFERROR({e("B")}&"")', client,
         counts_as(text(e('D')), group(text(e('D'))), f'{e("E")}<>""', f'{client}<>""', text(e('H'))), f'IF({client}="",0,{income})', f'IF({client}="",0,IF({e("I")}="",{spend},{charged}))',
         f'IF({e("F")}="","",{text(e("G"))})', f'IF({e("F")}="",{text(e("G"))},{text(e("H"))})', f'{income}+{spend}',
-        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K')), text(e('L')), f'{spend}-{income}'])
+        f'IF({e("I")}="",0,{charged}-{spend})', f'IF(ROW({e("A")})>0,"Entries")', which, number(e('K')), f'IFERROR({text(e("L"))})', f'{spend}-{income}'])
     credit, debit, real, choice = number(w('Tab credit')), number(w('Tab debit')), number(w('Tab actual')), text(w('Tab paid'))
     in_tabs = ','.join([
         w('Tab date'), f'{w("Tab description")}&""', w('Tab party'),
@@ -359,6 +378,7 @@ def build(case=None):
     lines = lambda name: f'Workings!${W[name]}$2:${W[name]}${ROOM}'  # without the heading: a match is the line number
     line = lambda name, value, of=pl: block([name], column(name, f'IF(LEFT({of("J")},2)="OK",{value},"")', of('A')))
     who, amount, done = key(pl('A')), pl('D'), f'({pl("E")}=TRUE)'
+    block(['Line red'], column('Line red', f'IF(({pl("J")}="")+(LEFT({pl("J")},2)="OK"),"",IFERROR({who}))', pl('A')))
     line('Line who', who)
     line('Line job', f'{who}&"|"&{text(pl("B"))}')
     line('Line key', f'{who}&"|"&{text(pl("B"))}&"|"&{text(pl("C"))}')
@@ -422,7 +442,7 @@ def build(case=None):
     # names to suggest under Paid to. XMATCH ignores capitals, so a name keeps the way it was first typed
     payee = w('Payee')
     named = f"'{PLAN}'!$C${PLAN_HEAD + 1}:$C${PLAN_END}"
-    block(['Payee list'], f'={{"Payee list";IFERROR(LET(both,VSTACK(IFERROR(FILTER({payee},ROW({payee})>1),""),ARRAYFORMULA(TRIM({named}))),'
+    block(['Payee list'], f'={{"Payee list";IFERROR(LET(both,VSTACK(IFERROR(FILTER({payee},ROW({payee})>1),""),ARRAYFORMULA(IFERROR(TRIM({named})))),'
                           f'all,FILTER(both,both<>""),FILTER(all,XMATCH(all,all)=SEQUENCE(ROWS(all)))),"")}}')
 
     # People: the names paid, or on a good plan line. A name is summed by its place in this list, never by itself
@@ -431,8 +451,9 @@ def build(case=None):
     block(['Person'], f'={{"Person";IFERROR(FILTER({offered},{offered}<>"",'
                       f'ISNUMBER(XMATCH({offered},{payee}))+ISNUMBER(XMATCH({offered},{lines("Line payee")}))),"")}}')
     place = lambda name: f'IF({name}="",0,IFNA(XMATCH({name},{lines("Person")}),0))'
-    per_row('Row person', place(payee))
     line('Line person', place(text(pl('C'))))
+    # a payment with no name that counts on a line is for the name on that line
+    per_row('Row person', f'IF({payee}="",XLOOKUP({w("Plan line")},SEQUENCE({ROOM - 1}),{lines("Line person")},0),{place(payee)})')
 
     # beside each line of Due. What was received for a purpose fills its lines by due date, then line order; no date comes last
     du = lambda c: f"'{DUE}'!${c}${DUE_HEAD}:${c}${DUE_END}"
@@ -476,7 +497,7 @@ def build(case=None):
             ws.append([name, g])
     fixed = lambda items: '0+' + '+'.join(f'({text("A:A")}="{x}")' for x in items)
     # IFERROR, cell by cell: a limit typed as a broken formula must not take the category with it
-    ws['D1'] = column('Check', 'IF(LEN(TRIM(A:A&B:B&IFERROR(C:C&"","?")))=0,,' + choose(
+    ws['D1'] = column('Check', checked(['A:A', 'B:B'], ['C:C'], choose(
         (f'{text("A:A")}=""', '"Enter a name."'),
         ('REGEXMATCH(A:A&"","[*?~|]")', '"Use only letters, digits and spaces in the name."'),
         (f'XMATCH({text("A:A")},{text("A:A")})<>ROW(A:A)', '"This name is already used above."'),
@@ -486,7 +507,7 @@ def build(case=None):
         # remarks, never red: a mistake in a limit must not change what any row counts as
         (f'IF(ISERROR(C:C),TRUE,{bad_amount("C:C")})', '"OK. Type the monthly limit as a plain number, not below zero. Until then there is no limit."'),
         (f'IF(C:C="",FALSE,(({text("B:B")}="Client receipt")+({text("B:B")}="Fee")+({text("B:B")}="Firm income"))>0)', '"OK. A limit works only for spending."'),
-        last='"OK"') + ')', 'A:A')
+        last='"OK"')), 'A:A')
     balance = lambda acc: f'SUMIF({w("To")},{acc},{w("Moved")})-SUMIF({w("From")},{acc},{w("Moved")})'
     ws = tabs['Real balance']
     ws.append(['Account', 'Opening balance', 'Opening date', 'Real balance', 'Date checked', 'Balance here that day', 'Difference', 'What it means', 'Check'])
@@ -518,7 +539,7 @@ def build(case=None):
     statement_tab(tabs[STATEMENT], w, about, lines)
     bank_tab(tabs[BANK])
     for name in [*clients, TEMPLATE]:
-        client_tab(tabs[name], w, about, group, paid)
+        client_tab(tabs[name], w, about, group, paid, lines)
     monthly_tab(tabs['Monthly'], w)
     help_tab(tabs['Help'])
     style(tabs, W, [*clients, TEMPLATE])
@@ -578,12 +599,16 @@ def account_tab(ws, acc, w, about, opening, opening_day, balance):
 
 
 def info_tab(ws, w, side):
-    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', *(f'{c}{INFO_HEAD}' for c in 'STUW'), 'Categories!D1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
+    automatic = [*(f"'{PLAN}'!{c}{PLAN_HEAD}" for c in 'GHIJ'), *(f"'{DUE}'!{c}{DUE_HEAD}" for c in 'FGHIJ')]
+    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', *automatic, *(f'{c}{INFO_HEAD}' for c in 'STUW'), 'Categories!D1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
     rows = {'Entries': '(COUNTIF(Entries!M:M,"?*")-1-COUNTIF(Entries!M:M,"OK*"))',
             'client tabs': f'(COUNTIF({w("Tab party")},"#*")-COUNTIF({w("Tab check")},"OK*"))',
             INFO: f'(COUNTIF(W{INFO_HEAD}:W{END},"?*")-1-COUNTIF(W{INFO_HEAD}:W{END},"OK*"))',
             'Categories': '(COUNTIF(Categories!D:D,"?*")-1-COUNTIF(Categories!D:D,"OK*"))',
             'Real balance': "(3-COUNTIF('Real balance'!I2:I4,\"OK*\"))"}
+    for tab, head, end in ((PLAN, PLAN_HEAD, PLAN_END), (DUE, DUE_HEAD, DUE_END)):
+        cells = f"'{tab}'!J{head}:J{end}"
+        rows[tab] = f'(COUNTIF({cells},"?*")-1-COUNTIF({cells},"OK*"))'
     unpaid = f'COUNTIF({w("Tab check")},"{NO_ACCOUNT}")'
     ws['A1'] = 'Project Information'
     checks = f'W{INFO_HEAD + 1}:W{END}'  # the Check column is far to the right, so the first problem is told at the top
@@ -648,12 +673,12 @@ def due_tab(ws, w, aligned):
     ws[f'I{DUE_HEAD}'] = column('Message', f'IF({good},IF({link}="","",HYPERLINK({link},"WhatsApp")),)', area('A'))
     ws[f'J{DUE_HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
         f'who,{key(client)}',
-        f'IF(ROW({client})=MIN(ROW({client})),"Check",IF(LEN(TRIM({"&".join(map(area, "ABCDE"))}))=0,,' + choose(
+        f'IF(ROW({client})=MIN(ROW({client})),"Check",' + checked([client, what, amount, day], [area('E')], choose(
             (f'(who="")+ISNA(XMATCH(who,{w("Party")}))', f'"Choose a client that is in {INFO} and OK there."'),
             (f'ISNA(XMATCH({text(what)},{{{",".join(chr(34) + r + chr(34) for r in RECEIPTS)}}}))', f'"Choose {", ".join(RECEIPTS[:2])} or {RECEIPTS[2]}."'),
             (f'IF(ISNUMBER({amount}),({amount}<=0)+(ABS({amount}-ROUND({amount},2))>0.00001)>0,TRUE)', '"Type the amount as a number above zero, with at most two decimals."'),
             (f'({day}<>"")*IF(ISNUMBER({day}),(({day}<36526)+({day}>=100000)+({day}<>INT({day})))>0,TRUE)', '"Enter a real date, such as 5-Dec-2026, or leave it blank."'),
-            last='"OK"') + '))']) + '))'
+            last='"OK"')) + ')']) + '))'
 
 
 def statement_tab(ws, w, about, lines):
@@ -673,11 +698,16 @@ def statement_tab(ws, w, about, lines):
                 f'fees,{{{";".join(chr(34) + r + chr(34) for r in RECEIPTS)}}},'
                 f'IFNA(VSTACK({row("Fees", "Quoted", "Received", "Balance to come")},'
                 'HSTACK(fees,TRANSPOSE(quoted),TRANSPOSE(ROUND(got,2)),TRANSPOSE(IF(quoted=0,"",ROUND(quoted-got,2)))),'
-                'HSTACK("Total",ROUND(SUM(quoted),2),ROUND(SUM(got),2),ROUND(SUM(IF(quoted=0,0,quoted-got)),2)),'
+                'HSTACK("Total",ROUND(SUM(quoted),2),ROUND(SUM(got),2),'
+                # money received for a purpose with no quote would leave a total that does not add up
+                'IF(SUMPRODUCT((quoted=0)*(ROUND(got,2)<>0)),"",ROUND(SUM(IF(quoted=0,0,quoted-got)),2))),'
                 f'"",{row("Payments received")},{row("Date", "For", "Amount")},{or_blank(paid, 3, "None yet.")},'
                 f'"",{row("Still to pay")},{row("Due date", "For", "Amount")},{or_blank(owed, 3, "No instalment is listed as due.")}),"")),""))')
     ws['F1'] = ('To send this as a PDF: select columns A to D, then File > Download > PDF. '
                 'Choose Selected cells and Fit to width. Check the page before you send it.')
+    missing = ';'.join(f'"{r.split()[0]} quote"' for r in RECEIPTS)
+    ws['F6'] = (f'=IFERROR("No total balance: type the "&TEXTJOIN(" and the ",TRUE,FILTER({{{missing}}},B6:B8=0,C6:C8<>0))'
+                f'&" for this client in {INFO}.","")')
     ws.print_area = f'A1:D{STATEMENT_END}'
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
@@ -712,13 +742,13 @@ def plan_tab(ws, w, about, group, aligned):
     ws[f'J{PLAN_HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
         f'who,{key(client)}', f'full,who&"|"&{text(trade)}&"|"&{text(person)}', f'kind,{group(text(trade))}',
         # a Done box that was ticked and unticked holds FALSE: the line is still empty
-        f'IF(ROW({client})=MIN(ROW({client})),"Check",IF((LEN(TRIM({client}&{trade}&{person}&{amount}&{area("F")}))=0)*({done}<>TRUE),,' + choose(
+        f'IF(ROW({client})=MIN(ROW({client})),"Check",IF(ISERROR({done}),{BROKEN},' + checked([client, trade, person, amount], [area('F')], choose(
             (f'(who="")+ISNA(XMATCH(who,{w("Party")}))', f'"Choose a client that is in {INFO} and OK there."'),
             (f'ISNA(XMATCH(kind,{spending}))', '"Choose a trade: a spending category from the Categories tab."'),
             (bad_amount(amount), '"Type the plan amount as a plain number, not below zero."'),
             (f'XMATCH(full,full)<>ROW({client})-{PLAN_HEAD - 1}', '"This client, trade and person is already on a line above."'),
             (f'{amount}=""', '"OK. Type the plan amount when you know it. Until then only what is paid counts."'),
-            last='"OK"') + '))']) + '))'
+            last='"OK"'), also=f'({done}<>TRUE)') + '))']) + '))'
 
 
 def people_tab(ws, w, about, lines):
@@ -737,7 +767,7 @@ def people_tab(ws, w, about, lines):
         ws[f'{c}{PLAN_HEAD}'] = f'=ARRAYFORMULA(VSTACK({{{names}}},{or_blank(rows, len(heads), none)}))'
 
 
-def client_tab(ws, w, about, group, paid):
+def client_tab(ws, w, about, group, paid, lines):
     """Every formula reads the project chosen in this tab's own B3, so a duplicate of the tab works for another project."""
     who = f'LET(chosen,$B$3,{key("chosen")})'
     name, known = about(who, 'Party name'), f'(LEN($B$3)>0)*ISNUMBER(XMATCH({who},{w("Party")}))'
@@ -761,7 +791,8 @@ def client_tab(ws, w, about, group, paid):
         ('+'.join(f'ISERROR({c}{HEAD})' for c in [in_list(n, h) for n in (0, 1) for h in ('Balance', 'Check')] + [letter(s) for s in LISTS[2:]]) + '>0', '"Something was typed over an automatic column. Undo it, or clear those cells below the heading."'),
         (below, f'"Rows below row "&ROW($A${HEAD})+ROWS({area("A")})-1&" are not counted. Insert rows higher up in the list and move them there."'),
         (f'{about(who, "Party tab")}=""', f'"Not linked yet. If this stays for a minute, write the exact name of this tab in {INFO} under Tab name. Until then, rows typed here are not counted."'),
-        (f'ABS(SUM({typed_in})-({counted}))>0.004',
+        # SUMIF, not SUM: an amount that is an error is its row's Check to report
+        (f'ABS({"+".join(f"SUMIF({area(c)},{s})" for c in amounts for s in (chr(34) + ">0" + chr(34), chr(34) + "<0" + chr(34)))}-({counted}))>0.004',
          f'"Not linked yet. If this stays for a minute, write the exact name of this tab in {INFO} under Tab name. Until then, rows typed here are not counted."'),
         (f'{red}>0', f'"Red rows left out until they are fixed: "&({red})&"."'),
         (f'{unpaid}>0', f'"The accounts are not complete. Rows with no Paid from: "&({unpaid})&"."'),
@@ -800,7 +831,9 @@ def client_tab(ws, w, about, group, paid):
     ws['J13'] = f'=LET(free,{free},IF(ISNUMBER(free),ABS(free),""))'
     blanks = job('Job blanks')
     note = f'IF({blanks}=0,"","Plan amounts are missing on "&{blanks}&IF({blanks}=1," line"," lines")&", so the real profit and free money will be lower.")'
-    ws['I4'] = cell(f'IF({job("Job lines")}=0,"No job plan yet.",TEXTJOIN(" ",TRUE,IF({quote}>0,"","Add the project quote in {INFO}."),{note}))')
+    red_lines = (f'LET(n,COUNTIF({lines("Line red")},{who}),'
+                 'IF(n=0,"","Red lines on the Job plan for this client, left out: "&n&"."))')
+    ws['I4'] = cell(f'TEXTJOIN(" ",TRUE,IF({job("Job lines")}=0,"No job plan yet.",TEXTJOIN(" ",TRUE,IF({quote}>0,"","Add the project quote in {INFO}."),{note})),{red_lines})')
     this = f'(LEN($B$3)>0)*({w("Who")}={who})'
     ws['L6'] = '=ARRAYFORMULA(IFERROR(' + by_date([w('Date'), w('Description'), w('Category'), w('Credit')], w, this, f'{w("Group")}="Client receipt"',
                                                   f'{w("Credit")}>0', latest=8) + ',""))'
@@ -819,7 +852,7 @@ def client_tab(ws, w, about, group, paid):
         ws[f'{c[5]}{HEAD}'] = running('Balance', day, f'LEFT({check},2)="OK"', credit, debit)
         ws[f'{c[-1]}{HEAD}'] = '=ARRAYFORMULA(LET(' + ','.join([
             f'category,{text(cat)}', f'paid,{text(choice)}', f'kind,{group("category")}', f'account,{paid("paid", "B")}&""', f'into,{paid("paid", "C")}&""',
-            f'IF(ROW({day})=MIN(ROW({day})),"Check",IF(LEN(TRIM({"&".join([day, what, cat, credit, debit, choice, actual, payee])}))=0,,' + choose(
+            f'IF(ROW({day})=MIN(ROW({day})),"Check",' + checked([day, cat, credit, debit, choice, actual], [what, payee], choose(
                 *date_rules(day),
                 *money_rules(credit, debit, 'Credit', 'Debit'),
                 (f'(paid<>"")*ISNA(XMATCH(paid,Lists!$A$2:$A${len(PAID) + 1}))', '"Choose Paid from in the list."'),
@@ -837,7 +870,7 @@ def client_tab(ws, w, about, group, paid):
                 ('(category<>"")*(kind="")*(into="")', remark(NOT_LISTED, 'TRUE', came)),
                 ('(kind="Firm income")*(into="")', remark(NOT_FIT, 'TRUE', came)),
                 (f'((category="")+(kind="{UNSORTED}"))*{came}', AS_RECEIPT),
-                last='"OK"') + '))']) + '))'
+                last='"OK"')) + ')']) + '))'
     # in the heading row, because deleting a row of the lists beside it must not delete this formula
     blank_zero = lambda value: f'IF({value}=0,"",{value})'
     # a row for Both is divided: Material amount in the material list, the rest of it in the labour list
@@ -911,7 +944,8 @@ def help_tab(ws):
                  'If you do not know a plan amount yet, leave it blank. Until then only what is paid counts, and the planned profit stays blank.',
                  'Under Paid to, name the person or shop, on the line and on each payment. A line with no name is for anyone in that trade.',
                  'A name spelled differently is another person. Capital letters and extra spaces do not matter.',
-                 'A payment with no name counts on the line with no name, or on the only line of that trade.',
+                 'A payment with no name counts on the line with no name, or on the only line of that trade, and then for the name on it.',
+                 'On a share typed with No payment, leave Paid to blank, or the person is counted twice.',
                  'A payment that fits no line still counts in the cost. The People tab lists it, and what each person was paid and is still owed.',
                  'Tick Done when nothing more will be paid on a line.',
                  'A return is money in, with its category, such as Plywood, and the shop under Paid to. It lowers what was paid.',
@@ -934,13 +968,14 @@ def help_tab(ws):
                  'Received fills itself in from what the client has paid for that purpose. It fills the line due first, then the next. Lines with no date come last.',
                  'Status says Paid, Overdue, Due this week (today and the next six days), Later or No date. The totals are at the top, and Home shows what is overdue.',
                  'WhatsApp under Message opens a reminder with the words filled in. Nothing is sent until you press Send there.',
-                 f"Type the client's number under Phone, far to the right in {INFO}, as ten digits, without +91. Without one, you choose the contact."]:
+                 f"Type the client's number under Phone, far to the right in {INFO}, as ten digits. A number from another country needs + and its code. Without a number, you choose the contact."]:
         ws.append([line])
     ws.append([])
     ws.append(['Client statement'])
     for line in ['On the Statement tab, choose the client. Type the firm name once at the top; it stays.',
                  "It shows the quotes, what has been paid and what is still to pay from the Due tab. It never shows costs, margin, shops or your descriptions, so it is safe to send to that client.",
                  'To make the PDF, select columns A to D, then File > Download > PDF. Choose Selected cells and Fit to width.',
+                 'If money came for something with no quote, the total balance stays blank. A note at the side says which quote to type.',
                  'Never send a client their own tab or the whole sheet: those show your costs.']:
         ws.append([line])
     ws.append([])
@@ -1074,7 +1109,7 @@ def style(tabs, W, clients):
         body(ws, range(6, 14), range(9, 11), {10: MONEY})
         ws['I13'].font = ws['J13'].font = bold
         ws.conditional_formatting.add('I13:J13', FormulaRule(formula=['$I$13="Short by"'], fill=red))
-        ws.conditional_formatting.add('I4', FormulaRule(formula=['ISNUMBER(SEARCH("missing",$I$4))'], fill=amber))
+        ws.conditional_formatting.add('I4', FormulaRule(formula=['ISNUMBER(SEARCH("missing",$I$4))+ISNUMBER(SEARCH("left out",$I$4))'], fill=amber))
         body(ws, [10], range(7, 9), {8: MONEY})
         for n, start in enumerate(LISTS):
             ws[f'{letter(start)}{HEAD - 1}'].font = bold
@@ -1171,6 +1206,8 @@ def style(tabs, W, clients):
     ws['B3'].fill, ws['A4'].font = fill(TYPED), bold
     ws['F1'].font, ws['F1'].alignment = soft, Alignment(vertical='top', wrap_text=True)
     ws.merge_cells('F1:F4')
+    ws['F6'].font, ws['F6'].alignment = soft, Alignment(vertical='top', wrap_text=True)
+    ws.merge_cells('F6:F9')
     pick(ws, 'B3', projects, f'Add the client in {INFO} first.')
     cells = f'A5:D{STATEMENT_END}'
     ws.conditional_formatting.add(cells, FormulaRule(formula=['OR($A5="Fees",$A5="Date",$A5="Due date")'], fill=paint(PEACH), font=Font(bold=True)))
@@ -1264,7 +1301,7 @@ def fill(tabs, case, clients):
     for r, row in enumerate(case['due'], DUE_HEAD + 1):
         put(tabs[DUE], r, enumerate(DUE_TYPED, 1), row)
     for r, row in enumerate(case['projects'], INFO_HEAD + 1):
-        put(tabs[INFO], r, [(1, 'Project No'), (2, 'Client Name'), (3, 'Status'), (4, 'Tab name'), (5, 'Design'), (8, 'Execution'), (11, 'Project'), (25, 'Phone')], row)
+        put(tabs[INFO], r, [(1, 'Project No'), (2, 'Client Name'), (3, 'Status'), (4, 'Tab name'), (5, 'Design'), (8, 'Execution'), (11, 'Project'), (22, 'Notes'), (25, 'Phone')], row)
     for r, acc in enumerate(ACCOUNTS, 2):
         put(tabs['Real balance'], r, [(2, 'Opening balance'), (3, 'Opening date'), (4, 'Real balance'), (5, 'Date checked')], case['real'][acc])
     names = [name for items in GROUPS.values() for name in items]  # the order of the rows of Categories
@@ -1298,6 +1335,8 @@ def test_tab(ws, case, W):
     for (name, value), c in zip(at['top'].items(), 'ABCDEF'):
         check(name, value, f"'{INFO}'!{c}5")
     ok_rows(INFO, INFO, 'W', INFO_HEAD + 1, at['projectRows'])
+    says = at['status']  # what Home shows. A first reason may follow it
+    check('Status on Home', 1, f'IF(LEFT(\'{INFO}\'!A2,{len(says)})="{says}",1,0)', f"='{INFO}'!A2")
     columns = dict(design='F', execution='I', project='L', designLeft='G', executionLeft='J', projectLeft='M',
                    received='N', toCome='O', left='P', margin='Q', fee='R')
     for number_, page in at['projects'].items():
@@ -1363,6 +1402,7 @@ def test_tab(ws, case, W):
         for r, fee in enumerate([*RECEIPTS, 'Total'], 6):
             for c, key_ in zip('BCD', ('quoted', 'received', 'balance')):
                 shows(f'{STATEMENT} {fee} {key_}', s[key_][r - 6], f'{t}{c}{r}')
+        check(f'{STATEMENT} side note', 1, f'IF({t}F6="{s["note"]}",1,0)', f'={t}F6')
         due_at = f'XMATCH("Still to pay",{STATEMENT}!A:A)'
         paid, dues = f'INDIRECT("{STATEMENT}!C13:C"&({due_at}-1))', f'INDIRECT("{STATEMENT}!C"&({due_at}+2)&":C1000")'
         for what, cells, (count, total) in (('payments', paid, s['payments']), ('dues', dues, s['dues'])):
@@ -1425,9 +1465,13 @@ def test_tab(ws, case, W):
     for name, value in at['over'].items():
         check(f'{name} over by', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!E22:E1000)')
     check('Over this month, as Home says it', 1, f'IF(Lists!H2&""={literal(at["overNow"])},1,0)', '=Lists!H2')
+    # a case types some cells as broken formulas; those and no others may show an error
+    typed = {'Entries': case['entries'], PLAN: case['plan'], DUE: case['due'], INFO: case['projects'],
+             **{name: [row for rows in lists for row in rows] for name, lists in case['tabs'].items()}}
     for tab in ws.parent.sheetnames:
         if tab != 'Test':
-            check(f'{tab} cells with an error', 0, f'SUMPRODUCT(--ISERROR({quoted(tab)}!A:CZ))')
+            broken = sum(str(v).startswith('=') for row in typed.get(tab, ()) for v in row.values())
+            check(f'{tab} cells with an error', broken, f'SUMPRODUCT(--ISERROR({quoted(tab)}!A:CZ))')
     ws.column_dimensions['A'].width = 44
     ws['G1'], ws['G2'] = 'Where they differ', '=IFERROR(FILTER(A3:E29999,D3:D29999=1),"Nowhere")'
 
