@@ -228,13 +228,14 @@ def build(case=None):
     about = lambda who, what, missing='""': f'XLOOKUP({who},{w("Party")},{w(what)},{missing})'
 
     # every row typed in the client tabs. LIST without Balance, and the Check beside it
-    cols = ['Tab party', 'Tab date', 'Tab description', 'Tab category', 'Tab credit', 'Tab debit', 'Tab paid', 'Tab actual', 'Tab payee', 'Tab check']
-    part = lambda first: or_blank('FILTER({IF(ROW(area)>0,who),%s},LEN(TRIM(%s))>0)' % (
-        ','.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8, 9)),
+    cols = ['Tab party', 'Tab side', 'Tab date', 'Tab description', 'Tab category', 'Tab credit', 'Tab debit', 'Tab paid', 'Tab actual', 'Tab payee', 'Tab check']
+    part = lambda side, first: or_blank('FILTER({IF(ROW(area)>0,who),IF(ROW(area)>0,"%s"),%s},LEN(TRIM(%s))>0)' % (
+        side, ','.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8, 9)),
         '&'.join(f'INDEX(area,,{first + i})' for i in (0, 1, 2, 3, 4, 6, 7, 8))), len(cols))
     listed = f'IFERROR(FILTER({w("Party tab")},{w("Party tab")}<>"",ROW({w("Party tab")})>1),"")'
-    block(cols, f'=ARRAYFORMULA(REDUCE({heads(cols)},{listed},LAMBDA(above,name,IF(name="",above,LET(area,{cell("name", f"A{HEAD + 1}:{in_list(1, 'Check')}")},'
-          f'who,XLOOKUP(name,{w("Party tab")},{w("Party")},""),VSTACK(above,{part(LISTS[0])},{part(LISTS[1])}))))))')
+    typed_lists = f'A{HEAD + 1}:{in_list(1, "Check")}'
+    block(cols, f'=ARRAYFORMULA(REDUCE({heads(cols)},{listed},LAMBDA(above,name,IF(name="",above,LET(area,{cell("name", typed_lists)},'
+          f'who,XLOOKUP(name,{w("Party tab")},{w("Party")},""),VSTACK(above,{part("L", LISTS[0])},{part("M", LISTS[1])}))))))')
     beside_tab = lambda name, value: block([name], column(name, f'IF({w("Tab party")}="","",{value})', w('Tab party')))
     way = f'{w("Tab party")}&"|"&TEXT({w("Tab date")},"0")&IF({w("Tab credit")}<>"","|in|","|out|")'
     beside_tab('Same charged', f'{way}&TEXT({number(w("Tab credit"))}+{number(w("Tab debit"))},"0.00")')
@@ -281,7 +282,7 @@ def build(case=None):
     cols = ['Date', 'Description', 'Who', 'Category', 'Credit', 'Debit', 'From', 'To', 'Moved', 'Margin', 'Typed in', 'Side', 'Material', 'Payee']
     income, spend, charged = number(e('E')), number(e('F')), number(e('I'))
     client = key(e('C'))
-    # Side: the list of the client's tab the row shows in, L, M or B for both. Part decides it, or else the category's group
+    # Side: the list of the client's tab the row is in, L, M or B for both. In Entries, Part decides it, or else the category's group
     part, kind = text(e('J')), group(text(e('D')))
     whole = f'IF({e("I")}="",{income}+{spend},{charged})'
     split = f'IF(ISNUMBER({e("K")}),({e("K")}>0)*({e("K")}<{whole}),0)'
@@ -300,7 +301,7 @@ def build(case=None):
         f'IF({w("Tab debit")}="","",{paid(choice, "B")}&"")', f'IF({w("Tab debit")}="",{paid(choice, "B")}&"",{paid(choice, "C")}&"")',
         f'IF({paid(choice, "B")}="",0,IF({w("Tab actual")}="",{credit}+{debit},{real}))',
         f'IF({w("Tab actual")}="",0,{debit}-{real})', f'IF(ROW({w("Tab date")})>0,"Client tab")',
-        f'IF(ROW({w("Tab date")})>0,"")', f'IF(ROW({w("Tab date")})>0,0)', text(w('Tab payee'))])
+        w('Tab side'), f'IF(ROW({w("Tab date")})>0,0)', text(w('Tab payee'))])
     block(cols, f'=ARRAYFORMULA(VSTACK({heads(cols)},' + or_blank(f'FILTER({{{entries}}},LEFT({e("M")},2)="OK")', len(cols)) + ','
           + or_blank(f'FILTER({{{in_tabs}}},LEFT({w("Tab check")},2)="OK")', len(cols)) + '))')
     per_row = lambda name, value: block([name], column(name, f'IF({w("Date")}="",,{value})', w('Date')))
@@ -315,7 +316,12 @@ def build(case=None):
     per_row('Month', f'{w("Date")}-DAY({w("Date")})+1')
     signed = f'IF({w("From")}="",1,-1)*{w("Moved")}'
     per_row('Money in', f'IF(({w("Group")}="Client receipt")+({w("Group")}="Firm income"),{signed},0)')
-    per_row('Spent', f'IF(({w("Group")}="Labour")+({w("Group")}="Materials")+({w("Group")}="Company")+({w("Group")}="Personal")+({w("Group")}="{UNSORTED}"),-({signed}),0)')
+    costs = '+'.join(f'({w("Group")}="{g}")' for g in ('Labour', 'Materials', 'Company', 'Personal', UNSORTED))
+    per_row('Spent', f'IF({costs},-({signed}),0)')
+    # spent on each part of a client's job: charged less what came back. A row for both gives Material to material, the rest to labour
+    charge = f'({w("Debit")}-{w("Credit")})'
+    per_row('Material charge', f'IF({costs},IF({w("Side")}="M",{charge},IF({w("Side")}="B",SIGN({charge})*{w("Material")},0)),0)')
+    per_row('Labour charge', f'IF(({costs})*(({w("Side")}="L")+({w("Side")}="B")),{charge}-{w("Material charge")},0)')
     per_row('Kind', f'IF({w("Who")}<>"","Projects",IF(({w("Group")}="Personal")+({w("Group")}="{UNSORTED}"),{w("Group")},"Company"))')
     this_month = 'TODAY()-DAY(TODAY())+1'
     block(['Months'], f'={{"Months";SORT(UNIQUE({{{this_month};IFERROR(FILTER({w("Month")},ISNUMBER({w("Month")})),{this_month})}}),1,FALSE)}}')
@@ -515,13 +521,8 @@ def client_tab(ws, w, about, group, paid):
     for r, (h, f) in enumerate([('Money left', f'{mine("Credit")}-{mine("Debit")}'), ('Margin so far', mine('Margin')), ('Fee taken', mine('Fee'))], 6):
         ws[f'G{r}'], ws[f'H{r}'] = h, show(f)
     ws['G5'], ws['H5'] = 'Everything, with Entries', 'Amount'
-    # what the client is charged in each part: the list typed here and the one from Entries
-    # a fee the firm takes is typed in these lists too, but it is not spent on either
-    for r, (h, n) in enumerate([('Spent on labour', 0), ('Spent on material', 1)], 9):
-        cat, typed, paid_from, check = (in_list(n, x) for x in ('Category', 'Debit', 'Paid from', 'Check'))
-        linked = in_list(n + 2, 'Debit')
-        moved = ''.join(f',{area(paid_from)},"<>{name}"' for name, (_, into) in PAID.items() if into)
-        ws[f'G{r}'], ws[f'H{r}'] = h, show(f'SUMIFS({area(typed)},{area(check)},"OK*",{area(cat)},"<>{FEE}"{moved})+SUM({area(linked)})')
+    for r, (h, what) in enumerate([('Spent on labour', 'Labour charge'), ('Spent on material', 'Material charge')], 9):
+        ws[f'G{r}'], ws[f'H{r}'] = h, show(mine(what))
     for c, h in zip('LMNO', ['Instalments', 'Description', 'For', 'Amount']):
         ws[f'{c}5'] = h
     this = f'(LEN($B$3)>0)*({w("Who")}={who})'
@@ -906,7 +907,7 @@ def test_tab(ws, case, W):
         check(f'Spent on {name}', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!C22:C1000)')
     for tab in ws.parent.sheetnames:
         if tab != 'Test':
-            check(f'{tab} cells with an error', 0, f'SUMPRODUCT(--ISERROR({quoted(tab)}!A:AZ))')
+            check(f'{tab} cells with an error', 0, f'SUMPRODUCT(--ISERROR({quoted(tab)}!A:CZ))')
     ws.column_dimensions['A'].width = 44
     ws['G1'], ws['G2'] = 'Where they differ', '=IFERROR(FILTER(A3:E29999,D3:D29999=1),"Nowhere")'
 

@@ -117,6 +117,9 @@ def solve(name, entries, tabs, projects, real, month):
             continue
         read_lists = [[read(row, True, no, known, real) for row in rows] for rows in tabs[tab]]
         by_tab[tab] = no, read_lists
+        for side, moves in zip('LM', read_lists):  # the list a typed row is in
+            for m in filter(None, moves):
+                m['side'] = side
         tab_rows[tab] = [[m['state'] if m else 0 for m in moves] for moves in read_lists]
         tab_moves += [m for moves in read_lists for m in moves if m]
     entry_moves = [read(row, False, party(row.get('Client')), known, real) for row in entries]
@@ -173,13 +176,12 @@ def solve(name, entries, tabs, projects, real, month):
         # the two lists from Entries. A row for both is divided between them
         labour = [{**m, **{k: m[k] - (m['side'] == 'B' and m[k] > 0) * m['share'] for k in ('credit', 'debit')}} for m in linked if m['side'] in ('L', 'B')]
         stuff = [{**m, **{k: m['share'] * (m[k] > 0) if m['side'] == 'B' else m[k] for k in ('credit', 'debit')}} for m in linked if m['side'] in ('M', 'B')]
-        # spent on a part: what was charged in the list typed in the tab and in the one from Entries, without the firm's fee
-        typed_spent = [total([m for row, m in zip(rows, moves) if m and row.get('Category') != FEE and not PAID.get(row.get('Paid from'), (None, None))[1]],
-                             lambda m: m['debit']) for rows, moves in zip(tabs[tab], (work, material))]
         parts = {}
-        for key, rows, typed in (('labour', labour, typed_spent[0]), ('material', stuff, typed_spent[1])):
+        for key, rows, typed in (('labour', labour, work), ('material', stuff, material)):
+            # spent on a part: what was charged less what came back, in the list typed in the tab and in the one from Entries
+            costs = [m for m in typed + rows if m and m['group'] in COSTS]
             parts.update({f'{key}Linked': len(rows), f'{key}Balances': running_sum(rows), f'{key}Paid': sum(m['margin'] != 0 and m['side'] != 'B' for m in rows),
-                          f'{key}Spent': rupees(typed + total(rows, lambda m: m['debit'])), f'{key}Names': sum(bool(m['payee']) for m in rows)})
+                          f'{key}Spent': rupees(total(costs, lambda m: m['debit'] - m['credit'])), f'{key}Names': sum(bool(m['payee']) for m in rows)})
         tab_pages[tab] = {**parts, **{k: pages[no][k] for k in ('quoted', 'received', 'toCome', 'left', 'margin', 'fee')},
                           'instalments': rupees(sum(instalments[-8:])), 'work': running_sum(work), 'material': running_sum(material),
                           'linked': len(linked), 'linkedNames': sum(bool(m['payee']) for m in linked), 'linkedBalances': running_sum(linked), 'linkedPaid': sum(m['margin'] != 0 for m in linked),
@@ -264,6 +266,9 @@ def patterns():
     assert at['projects']['S1']['margin'] == 5000 and at['projects']['S1']['fee'] == 10000 and at['projects']['S1']['received'] == 105000
     assert at['entries'] == [1, 1, 2, 1, 1, 0, 2, 2] and at['tabRows']['S2 Sample'] == [[], [1, 2]] and at['projectRows'] == [1, 1, 0]
     assert at['top']["Firm's own money"] == 72100 - 54400
+    # 9,000 + 2,000 + 650; and 24,000 + 3,000 - 650
+    s1 = at['tabs']["S1 Sample's home"]
+    assert (s1['labourSpent'], s1['materialSpent']) == (11650, 26350)
     # 52,000 + 38,000 + 1,000 + 500 + 2,000; 19,000 + 3 x 3,000 + 8,000 + 400
     assert (at['trend'][-1]['moneyIn'], at['trend'][-1]['moneyOut'], at['trend'][-1][UNSORTED]) == (93500, 36400, 400)
     return case
@@ -303,7 +308,8 @@ def parts():
     assert at['entries'] == [1, 1, 2, 1, 2, 2, 1, 2, 1, 1, 2, 1, 1, 1, 1]
     # labour: 1000, 3000, 700, 800, 900, 600, 600 and 700 back. Material: 2000, 500, 2000, 400 and 300 back. All 14 rows of the client
     assert (page['labourLinked'], page['materialLinked'], page['linked']) == (8, 5, 14)
-    assert (page['labourSpent'], page['materialSpent']) == (1200 + 7600, 700 + 4900)
+    # the 1,000 that came back lowers labour by 700 and material by 300
+    assert (page['labourSpent'], page['materialSpent']) == (1200 + 7600 - 700, 700 + 4900 - 300)
     # the client: 21,000 less 14,550 from Entries and 2,400 typed in the tab. Current loses 800, not 1,000, for the marked-up row
     assert (page['left'], page['margin'], page['fee']) == (4050, 200, 2000)
     assert {a: acc['now'] for a, acc in at['accounts'].items()} == {'Current': 103800, 'Savings': 2000, 'Cash': 0}
