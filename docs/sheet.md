@@ -19,7 +19,8 @@ sheet designs. The [job plan](superpowers/specs/2026-12-30-job-plan-design.md) d
    Then add the first tab, Home: `python sheet/build.py home ids.json` prints its changes, sent the same way as step 3. It needs
    only the ids from step 3, so it also works on a sheet already in use, if that sheet already has the new columns (Paid to,
    the Job plan, People, Due and Statement tabs, and the three job figures and Phone in Project Information). An older sheet needs its columns moved
-   first; nothing here does that. Before replacing the script on a sheet in use, finish any Add payment that did not finish
+   first; nothing here does that. One such column is Monthly limit in Categories, before Check.
+   Before replacing the script on a sheet in use, finish any Add payment that did not finish
    saving: open the box and press Save. If the sheet has a Home tab, list it in `ids.json`
    too: it is replaced (finish any save that is waiting on it first; what is typed in its boxes is lost), and no other tab's
    data is touched. Home takes column X of Project Information for the tab ids, under the heading `Tab id` in row 8, so on a
@@ -65,6 +66,8 @@ The buttons are pictures kept inside `sheet/images.gs`. To change one, edit `BUT
 - The Due tab has one line per expected client payment. What the client has paid for a purpose, less refunds, fills that
   purpose's lines by due date and then line order; a line with no date comes last. Money beyond all lines is not shown there.
   The WhatsApp link only opens with the words filled in; the sheet sends nothing. A line in Due changes no balance.
+- A Monthly limit in Categories counts all spending of that category in a month. It only warns: on Monthly, and on Home for
+  the current month (that line is kept in `Lists`, cell H2).
 - The Statement tab is what a client may see: quotes, their payments and what is still due. It reads no cost, charge, margin,
   payee, account, note or description; keep it that way. The PDF is made by hand, from columns A to D.
 - A row typed in Entries for a client also shows on the client's tab in "Labour and execution from Entries" or "Material

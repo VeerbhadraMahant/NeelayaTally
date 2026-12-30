@@ -188,3 +188,14 @@ Start: as at the end of K, with a quote of 200000 for the project and a cost typ
 | L2 | Look for the cost: 9,000, 10,000, `Secret`, the shop, any account | None of them is on the tab |
 | L3 | Choose no client (clear B3) | "Choose the client." and nothing below it |
 | L4 | Select columns A to D, File > Download > PDF, Selected cells, Fit to width | One page wide, no gridlines, without the note in F |
+
+## N. Monthly limits
+
+Start: a fresh copy with Home, and a client. "This month" is the month of the test.
+
+| Step | Do | Expect |
+|---|---|---|
+| N1 | Categories: Monthly limit 1000 beside Fuel and 500 beside Site food | Both Check OK |
+| N2 | Entries, dated today, from Current: Fuel 1300, Site food 1700 | Monthly: Over by 300.00 and 1,200.00, red. Home: "Over this month's limit: Site food by 1,200.00, Fuel by 300.00" |
+| N3 | Choose last month on Monthly | Home still says the same |
+| N4 | Type `ten` as the limit of Fuel | Its Check turns red with "Type the monthly limit as a plain number, not below zero." The category counts as any red category does |

@@ -207,9 +207,10 @@ def build(case=None):
 
     heads = lambda names: '{' + ','.join(f'"{n}"' for n in names) + '}'
 
-    pick = lambda heading, c: f'={{"{heading}";IFERROR(FILTER(TRIM(Categories!${c}:${c}),Categories!$C:$C="OK"),"")}}'
-    block(['Category list'], pick('Category list', 'A'))
-    block(['Category group'], pick('Category group', 'B'))
+    pick = lambda heading, value: f'={{"{heading}";IFERROR(FILTER({value},Categories!$D:$D="OK"),"")}}'
+    block(['Category list'], pick('Category list', 'TRIM(Categories!$A:$A)'))
+    block(['Category group'], pick('Category group', 'TRIM(Categories!$B:$B)'))
+    block(['Category limit'], pick('Category limit', 'Categories!$C:$C'))  # not as text: blank is no limit, 0 is one
     group = lambda c: f'IF({c}="","",XLOOKUP({c},{w("Category list")},{w("Category group")},""))'
 
     # projects, each beside its row in Project Information
@@ -397,8 +398,19 @@ def build(case=None):
     for r in range(2, 200):
         tabs['Workings'][f'{W["Months"]}{r}'].number_format = MONTH
     category = w('Category list')
-    block(['Category month'], column('Category month', f'IF({category}="",0,ROUND('
-          f'SUMIF(IF({w("Month")}=Monthly!$B$5,{w("Category")},""),{category},{w("Spent")}),2))', category))
+    spent_in = lambda month: f'SUMIF(IF({w("Month")}={month},{w("Category")},""),{category},{w("Spent")})'
+    each = lambda name, value: block([name], column(name, value, category))
+    limit = w('Category limit')
+    over = lambda spent: f'IF(ISNUMBER({limit}),IF({spent}>{limit},ROUND({spent}-{limit},2),""),"")'
+    each('Category month', f'IF({category}="",0,ROUND({spent_in("Monthly!$B$5")},2))')
+    each('Category over', over(w('Category month')))
+    # Home speaks of this month, whatever month Monthly shows
+    each('Category now', f'IF({category}="","",{over(f"ROUND({spent_in(this_month)},2)")})')
+    # in Lists, because home() cannot know the columns of Workings
+    name, now = (f'Workings!${W[n]}$2:${W[n]}${END}' for n in ('Category list', 'Category now'))
+    tabs['Lists']['H1'] = 'Over this month'
+    tabs['Lists']['H2'] = (f'=IFERROR("Over this month\'s limit: "&TEXTJOIN(", ",TRUE,ARRAYFORMULA(LET(over,SORT(FILTER({{{name},{now}}},ISNUMBER({now})),2,FALSE),'
+                           f'INDEX(over,,1)&" by "&TEXT(INDEX(over,,2),"{MONEY}")))),"")')
 
     # names to suggest under Paid to. XMATCH ignores capitals, so a name keeps the way it was first typed
     payee = w('Payee')
@@ -451,18 +463,19 @@ def build(case=None):
 
     # ---- Categories, Real balance
     ws = tabs['Categories']
-    ws.append(['Name', 'Group'])
+    ws.append(['Name', 'Group', 'Monthly limit'])
     for g, items in GROUPS.items():
         for name in items:
             ws.append([name, g])
     fixed = lambda items: '0+' + '+'.join(f'({text("A:A")}="{x}")' for x in items)
-    ws['C1'] = column('Check', 'IF(LEN(TRIM(A:A&B:B))=0,,' + choose(
+    ws['D1'] = column('Check', 'IF(LEN(TRIM(A:A&B:B&C:C))=0,,' + choose(
         (f'{text("A:A")}=""', '"Enter a name."'),
         ('REGEXMATCH(A:A&"","[*?~|]")', '"Use only letters, digits and spaces in the name."'),
         (f'XMATCH({text("A:A")},{text("A:A")})<>ROW(A:A)', '"This name is already used above."'),
         (f'ISNA(XMATCH({text("B:B")},Lists!$F$2:$F${len(GROUPS) + 1}))', '"Choose a group from the list."'),
         (f'({text("B:B")}="Client receipt")<>(({fixed(RECEIPTS)})>0)', f'"Client receipts are {", ".join(RECEIPTS)} and no others."'),
         (f'({text("B:B")}="Fee")<>(({fixed([FEE])})>0)', f'"{FEE} is the only category in the group Fee."'),
+        (bad_amount('C:C'), '"Type the monthly limit as a plain number, not below zero."'),
         last='"OK"') + ')', 'A:A')
     balance = lambda acc: f'SUMIF({w("To")},{acc},{w("Moved")})-SUMIF({w("From")},{acc},{w("Moved")})'
     ws = tabs['Real balance']
@@ -554,11 +567,11 @@ def account_tab(ws, acc, w, about, opening, opening_day, balance):
 
 
 def info_tab(ws, w, side):
-    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', *(f'{c}{INFO_HEAD}' for c in 'STUW'), 'Categories!C1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
+    broken = '+'.join(f'ISERROR({c})' for c in ('Entries!M1', 'Entries!O1', *(f'{c}{INFO_HEAD}' for c in 'STUW'), 'Categories!D1', *(f'{a}!A6' for a in ACCOUNTS), *(f'{w(x).split(":")[0]}1' for x in ('Tab party', 'Date'))))
     rows = {'Entries': '(COUNTIF(Entries!M:M,"?*")-1-COUNTIF(Entries!M:M,"OK*"))',
             'client tabs': f'(COUNTIF({w("Tab party")},"#*")-COUNTIF({w("Tab check")},"OK*"))',
             INFO: f'(COUNTIF(W{INFO_HEAD}:W{END},"?*")-1-COUNTIF(W{INFO_HEAD}:W{END},"OK*"))',
-            'Categories': '(COUNTIF(Categories!C:C,"?*")-1-COUNTIF(Categories!C:C,"OK*"))',
+            'Categories': '(COUNTIF(Categories!D:D,"?*")-1-COUNTIF(Categories!D:D,"OK*"))',
             'Real balance': "(3-COUNTIF('Real balance'!I2:I4,\"OK*\"))"}
     unpaid = f'COUNTIF({w("Tab check")},"{NO_ACCOUNT}")'
     ws['A1'] = 'Project Information'
@@ -833,9 +846,11 @@ def monthly_tab(ws, w):
         ws[f'C{r}'] = f'=ROUND(SUMIFS({w("Spent")},{w("Month")},$A{r}),2)'
         for c in 'DEFG':
             ws[f'{c}{r}'] = f'=ROUND(SUMIFS({w("Spent")},{w("Month")},$A{r},{w("Kind")},{c}$7),2)'
-    ws['A21'], ws['B21'], ws['C21'] = 'Category', 'Group', 'Spent in the month'
+    for c, h in enumerate(['Category', 'Group', 'Spent in the month', 'Limit', 'Over by'], 1):
+        ws.cell(21, c, h)
     spent = w('Category month')
-    ws['A22'] = (f'=IFERROR(FILTER({{{w("Category list")},{w("Category group")},{spent}}},ISNUMBER({spent}),{spent}<>0),"Nothing was spent in this month.")')
+    columns = ','.join(w(f'Category {n}') for n in ('list', 'group', 'month', 'limit', 'over'))
+    ws['A22'] = f'=IFERROR(FILTER({{{columns}}},ISNUMBER({spent}),{spent}<>0),"Nothing was spent in this month.")'
 
 
 def help_tab(ws):
@@ -907,6 +922,12 @@ def help_tab(ws):
                  "It shows the quotes, what has been paid and what is still to pay from the Due tab. It never shows costs, margin, shops or your descriptions, so it is safe to send to that client.",
                  'To make the PDF, select columns A to D, then File > Download > PDF. Choose Selected cells and Fit to width.',
                  'Never send a client their own tab or the whole sheet: those show your costs.']:
+        ws.append([line])
+    ws.append([])
+    ws.append(['Monthly limits'])
+    for line in ['In the Categories tab, type a Monthly limit beside a category, such as Fuel. Blank means no limit.',
+                 "It counts everything spent in that category in a month, for clients and for the firm. It never stops a payment.",
+                 'Monthly shows the limit and how much it is over by. Home names what is over in this month.']:
         ws.append([line])
     ws.append([])
     ws.append(['Paid from', 'Use it when', 'Made-up example'])
@@ -1116,10 +1137,10 @@ def style(tabs, W, clients):
     ws.conditional_formatting.add(cells, FormulaRule(formula=['OR($A5="Total",$A5="Payments received",$A5="Still to pay")'], font=Font(bold=True)))
 
     ws = tabs['Categories']
-    body(ws, range(2, 201), range(1, 4), {}, (1, 2))
-    widths(ws, 26, 18, 60)
+    body(ws, range(2, 201), range(1, 5), {3: MONEY}, (1, 2, 3))
+    widths(ws, 26, 18, 16, 60)
     pick(ws, 'B2:B200', f'Lists!$F$2:$F${len(GROUPS) + 1}', 'Choose a group from the list.')
-    mark(ws, 'A', 'C', (2, 200), 'C')
+    mark(ws, 'A', 'D', (2, 200), 'D')
     header(ws, 1)
     ws.freeze_panes = 'A2'
 
@@ -1136,8 +1157,9 @@ def style(tabs, W, clients):
     ws['B4'].fill, ws['C4'].font = fill(TYPED), soft
     pick(ws, 'B4', months, 'Choose a month from the list.')
     body(ws, range(8, 20), range(1, 8), {1: MONTH, **{c: MONEY for c in range(2, 8)}})
-    body(ws, range(22, 201), range(1, 4), {3: MONEY})
-    header(ws, 7, last=7), header(ws, 21, last=3)
+    body(ws, range(22, 201), range(1, 6), {3: MONEY, 4: MONEY, 5: MONEY})
+    header(ws, 7, last=7), header(ws, 21, last=5)
+    ws.conditional_formatting.add('E22:E200', FormulaRule(formula=['AND(ISNUMBER($E22),$E22>0)'], fill=red))
     chart = BarChart()
     chart.title, chart.height, chart.width = 'Money in and money out', 8.5, 18
     chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=7, max_row=19), titles_from_data=True)
@@ -1154,7 +1176,7 @@ def style(tabs, W, clients):
         table = row[1].value is not None
         for c in row:
             c.font, c.alignment = plain, Alignment(vertical='top', wrap_text=table)
-        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan', 'Payments due', 'Client statement'):
+        if first in ('How to use this sheet', 'Home', 'A new client', 'Job plan', 'Payments due', 'Client statement', 'Monthly limits'):
             row[0].font = Font(name='Merriweather', size=14, color=INK)
         if first in ('Paid from', 'In Entries', 'Job plan line'):
             header(ws, row[0].row, last=3)
@@ -1193,6 +1215,9 @@ def fill(tabs, case, clients):
         put(tabs[INFO], r, [(1, 'Project No'), (2, 'Client Name'), (3, 'Status'), (4, 'Tab name'), (5, 'Design'), (8, 'Execution'), (11, 'Project'), (25, 'Phone')], row)
     for r, acc in enumerate(ACCOUNTS, 2):
         put(tabs['Real balance'], r, [(2, 'Opening balance'), (3, 'Opening date'), (4, 'Real balance'), (5, 'Date checked')], case['real'][acc])
+    names = [name for items in GROUPS.values() for name in items]  # the order of the rows of Categories
+    for name, value in case['limits'].items():
+        tabs['Categories'].cell(names.index(name) + 2, 3, value)
     statement = case['expected']['statement']
     if statement:
         tabs[STATEMENT]['B1'], tabs[STATEMENT]['B3'] = 'Sample firm', statement['choose']
@@ -1337,6 +1362,16 @@ def test_tab(ws, case, W):
     check('Categories spent on', len(at['categories']), 'COUNT(Monthly!C22:C1000)')
     for name, value in at['categories'].items():
         check(f'Spent on {name}', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!C22:C1000)')
+    names = [name for items in GROUPS.values() for name in items]
+    for name, good in at['limitRows'].items():
+        ok_rows('Categories', 'Categories', 'D', names.index(name) + 2, [good])
+    check('Limits shown', len(at['limits']), 'COUNT(Monthly!D22:D1000)')
+    for name, value in at['limits'].items():
+        check(f'Limit of {name}', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!D22:D1000)')
+    check('Categories over their limit', len(at['over']), 'COUNT(Monthly!E22:E1000)')
+    for name, value in at['over'].items():
+        check(f'{name} over by', value, f'XLOOKUP("{name}",Monthly!A22:A1000,Monthly!E22:E1000)')
+    check('Over this month, as Home says it', 1, f'IF(Lists!H2&""={literal(at["overNow"])},1,0)', '=Lists!H2')
     for tab in ws.parent.sheetnames:
         if tab != 'Test':
             check(f'{tab} cells with an error', 0, f'SUMPRODUCT(--ISERROR({quoted(tab)}!A:CZ))')
@@ -1369,7 +1404,7 @@ def finish(sheets, extra=()):
         requests.append({'copyPaste': {'source': area(name, 6, 7, 0, columns), 'pasteType': 'PASTE_FORMAT', 'destination': area(name, 7, STEPS + 1, 0, columns)}})
     requests.append({'repeatCell': {'range': area(INFO, INFO_HEAD - 1, INFO_HEAD, 3, 4), 'cell': {'note': 'The exact name of this client\'s tab. Leave it blank if the client has no tab.'}, 'fields': 'note'}})
     fixed = {HOME, 'Entries', PLAN, PEOPLE, DUE, STATEMENT, INFO, 'Categories', 'Real balance', 'Workings', 'Lists', 'Help', 'Monthly', 'Test', *ACCOUNTS}
-    locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 2, 3),
+    locked = [area('Entries', 0, 1), area('Entries', 1, None, 12), area(INFO, 0, INFO_HEAD), area('Categories', 0, 1), area('Categories', 1, None, 3, 4),
               area(PLAN, 0, PLAN_HEAD), area(PLAN, PLAN_HEAD, None, 6, 10), area(DUE, 0, DUE_HEAD), area(DUE, DUE_HEAD, None, 5, 10),
               area('Real balance', 0, 1), area('Real balance', 1, None, 0, 1), area('Real balance', 1, None, 5),
               *(area(INFO, INFO_HEAD, None, a, b) for a, b in ((5, 7), (8, 10), (11, 21), (22, 23))),
@@ -1429,6 +1464,9 @@ def home(sheets):
     join(4, 4, 2, 8)
     values[4, 2] = f"=IF(N('{DUE}'!$B$3)>0,\"Overdue from clients: \"&TEXT('{DUE}'!$B$3,\"{MONEY}\"),\"\")"
     look(area(4, 4, 2, 8), bold=True)
+    join(10, 10, 2, 8)
+    values[10, 2] = '=Lists!$H$2'
+    look(area(10, 10, 2, 8), bold=True)
     look(area(2, 2, 2, 8), fontSize=24, bold=True), look(area(3, 3, 2, 8), fill='F4F6F7')
     for c, label, source, colour in ((2, 'Current account (bank)', 'A', 'E3EEF6'), (4, 'Savings', 'B', 'E5F1E6'), (6, 'Cash', 'C', 'F8EEDC')):
         values[5, c], values[6, c] = label, f"='{INFO}'!{source}5"
@@ -1458,11 +1496,11 @@ def home(sheets):
     for c, pixels in enumerate((24, 240, 20, 240, 20, 240, 20, 160, 24)):
         size('COLUMNS', c, c + 1, pixels)
     size('ROWS', 0, last, 34)
-    for r, pixels in {1: 12, 2: 48, 3: 44, 4: 26, 5: 34, 6: 60, 7: 10, 8: 24, 9: 30, 10: 20, 11: 66, 12: 66, 13: 42, 14: 42, 15: 42, 16: 42, 17: 20}.items():
+    for r, pixels in {1: 12, 2: 48, 3: 44, 4: 26, 5: 34, 6: 60, 7: 10, 8: 24, 9: 30, 10: 34, 11: 66, 12: 66, 13: 42, 14: 42, 15: 42, 16: 42, 17: 20}.items():
         size('ROWS', r - 1, r, pixels)
     size('ROWS', first - 1, last, 40)  # a client's name can take two lines
 
-    for where, formula in ((area(3, 3, 2, 8), '=LEFT($B$3,5)<>"Every"'), (area(4, 4, 2, 8), '=$B$4<>""'), (area(first, last, 4, 6), f'=AND(ISNUMBER(D{first}),D{first}<0)'),
+    for where, formula in ((area(3, 3, 2, 8), '=LEFT($B$3,5)<>"Every"'), (area(4, 4, 2, 8), '=$B$4<>""'), (area(10, 10, 2, 8), '=$B$10<>""'), (area(first, last, 4, 6), f'=AND(ISNUMBER(D{first}),D{first}<0)'),
                            (area(first, last, 8, 8), f'=ISNUMBER(H{first})'),
                            (area(6, 6, 2, 6), '=AND(ISNUMBER(B6),B6<0)'), (area(9, 9, 2, 6), '=AND(ISNUMBER(B9),B9<0)')):
         requests.append({'addConditionalFormatRule': {'index': 0, 'rule': {'ranges': [where], 'booleanRule': {
