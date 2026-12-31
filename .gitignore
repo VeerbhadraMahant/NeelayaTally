@@ -12,3 +12,6 @@ dist
 !.env.example
 test-results
 playwright-report
+
+# Local notes and scripts with client names and figures
+private/
