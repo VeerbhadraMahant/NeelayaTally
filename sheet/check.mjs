@@ -208,7 +208,7 @@ assert.ok(['showSitePayments', 'goBankCheck', 'goJobPlan', 'goPeople', 'goDue', 
 assert.ok(home.images.every(i => i.title && i.script));
 assert.equal(info.images.length, 1);
 assert.equal(info.data[2][0], '');
-assert.match(toasted, /about a minute/);
+assert.match(toasted, /three minutes/);
 assert.match(told, /set up.*reload the page/);
 
 // payments entered on site

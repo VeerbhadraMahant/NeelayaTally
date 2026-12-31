@@ -34,7 +34,7 @@ function onEdit(e) {
 function setupButtons() {
   const book = SpreadsheetApp.getActive(), home = book.getSheetByName(HOME), info = book.getSheetByName(INFO);
   if (!home || !info) return SpreadsheetApp.getUi().alert('The tab ' + (home ? INFO : HOME) + ' is missing, so no buttons were added.');
-  book.toast('This takes about a minute.', 'Setting up the buttons', 60);
+  book.toast('This can take three minutes.', 'Setting up the buttons', 180);
   [home, info].forEach(s => s.getImages().filter(i => i.getAltTextDescription().startsWith(MARK)).forEach(i => i.remove()));
   IMAGES.filter(b => b.run !== 'checkBank').forEach(b => button(home, b, b.column, b.row, b.width, b.height));
   const bank = book.getSheetByName(BANK);
